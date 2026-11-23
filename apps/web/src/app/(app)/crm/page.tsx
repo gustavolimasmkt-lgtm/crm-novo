@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export default async function CrmPage({
   searchParams,
 }: {
-  searchParams: Promise<{ funil?: string; n?: string; ver?: string }>;
+  searchParams: Promise<{ funil?: string; n?: string; ver?: string; etiqueta?: string }>;
 }) {
   const ctx = await requireOrg();
   const db = getDb();
@@ -33,6 +33,7 @@ export default async function CrmPage({
       canSettings={can(ctx.actor, "settings.manage")}
       canExport={can(ctx.actor, "reports.view")}
       initialView={sp.ver === "lista" ? "lista" : "quadro"}
+      initialTagId={tagList.some((t) => t.id === sp.etiqueta) ? (sp.etiqueta ?? "") : ""}
     />
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useActionState } from "react";
 import { crmSettingsAction } from "@/app/actions/crm";
 import { Badge, Button, GroupedList, Input, Notice, Select } from "@/components/ui";
@@ -201,74 +202,17 @@ export function Settings({
           <h2 className="mb-1 px-1 text-[13px] font-medium uppercase tracking-wide text-ink-3">
             Etiquetas e listas de disparo
           </h2>
-          <p className="mb-2 px-1 text-[12px] text-ink-3">
-            Etiqueta é para se organizar. Lista de disparo é o público dos disparos de fluxo e campanha, e
-            aparece separada na negociação.
-          </p>
-          <div className="divide-y divide-separator overflow-hidden rounded-[var(--radius-card)] bg-surface">
-            {tags.map((t) => (
-              <div key={t.id} className="flex items-center gap-2 px-3 py-2">
-                <Op op="tag.save" fields={{ id: t.id }} className="flex flex-1 items-center gap-2">
-                  <input
-                    type="color"
-                    name="color"
-                    defaultValue={t.color}
-                    aria-label="Cor"
-                    className="h-7 w-7 cursor-pointer rounded-full border-0 bg-transparent"
-                  />
-                  <Input
-                    name="name"
-                    defaultValue={t.name}
-                    className="h-8 min-w-0 flex-1"
-                    aria-label="Nome da etiqueta"
-                  />
-                  <Select
-                    name="kind"
-                    defaultValue={t.kind}
-                    aria-label={`Tipo de ${t.name}`}
-                    className="h-8 w-[118px] text-[12px]"
-                  >
-                    <option value="organize">Etiqueta</option>
-                    <option value="dispatch">Lista de disparo</option>
-                  </Select>
-                  <Button size="sm" variant="secondary">
-                    Salvar
-                  </Button>
-                </Op>
-                <Op op="tag.delete" fields={{ id: t.id }}>
-                  <IconBtn label="Excluir etiqueta" tone="danger">
-                    <Trash2 size={15} />
-                  </IconBtn>
-                </Op>
-              </div>
-            ))}
-            <Op op="tag.save" className="flex items-center gap-2 px-3 py-2">
-              <input
-                type="color"
-                name="color"
-                defaultValue="#0071e3"
-                aria-label="Cor"
-                className="h-7 w-7 cursor-pointer rounded-full border-0 bg-transparent"
-              />
-              <Input
-                name="name"
-                placeholder="Nova etiqueta ou lista"
-                className="h-8 min-w-0 flex-1"
-                aria-label="Nova etiqueta"
-                required
-              />
-              <Select
-                name="kind"
-                defaultValue="organize"
-                aria-label="Tipo da nova"
-                className="h-8 w-[118px] text-[12px]"
-              >
-                <option value="organize">Etiqueta</option>
-                <option value="dispatch">Lista de disparo</option>
-              </Select>
-              <Button size="sm">Criar</Button>
-            </Op>
-          </div>
+          <Link
+            href="/etiquetas"
+            className="flex items-center justify-between rounded-[var(--radius-card)] bg-surface px-4 py-3 text-[15px] hover:bg-fill/60"
+          >
+            <span>
+              {tags.length} {tags.length === 1 ? "etiqueta" : "etiquetas"}: criar, editar, juntar e apagar
+            </span>
+            <span aria-hidden className="text-ink-3">
+              ›
+            </span>
+          </Link>
         </section>
 
         <section>

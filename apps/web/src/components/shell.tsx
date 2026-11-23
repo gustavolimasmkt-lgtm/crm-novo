@@ -20,6 +20,7 @@ import {
   Plug,
   Settings2,
   Smartphone,
+  Tag,
   UserRound,
   Users,
   Workflow,
@@ -74,6 +75,7 @@ export function Shell({
     { href: "/respostas", label: "Respostas rápidas", icon: <Zap size={20} />, group: "vendas" },
     ...(canConfigure
       ? ([
+          { href: "/etiquetas", label: "Etiquetas", icon: <Tag size={20} />, group: "vendas" },
           { href: "/agente", label: "Agente de IA", icon: <Bot size={20} />, group: "automacao" },
           { href: "/fluxos", label: "Fluxos", icon: <Workflow size={20} />, group: "automacao" },
           { href: "/campanhas", label: "Campanhas", icon: <Megaphone size={20} />, group: "automacao" },

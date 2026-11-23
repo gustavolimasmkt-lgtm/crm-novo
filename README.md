@@ -132,6 +132,11 @@ npx playwright test
 - "Parada há" = `lastActivitySql`: maior entre a mudança de etapa e a última mensagem recebida do cliente.
 - Regras de inatividade (`inactivity_rules`): `processInactivity` no timer de 5 min, até 50 movimentos por regra por rodada, via `moveDealSystem` (evento `stage` com `via`, que dispara fluxos de etapa).
 
+## Etiquetas
+
+- Tela `/etiquetas` (`etiquetas/tags-manager.tsx`), só admin/gestor. Serviço `services/tags.ts`: `listTagsWithUsage` (negociações, abertas, fluxos com gatilho na etiqueta, campanhas em andamento), `mergeTags` (move `deal_tags`, troca `flows.trigger_tag_id` e o `filter.tagIds` das campanhas, apaga as antigas) e `deleteTags` (desliga fluxos que começavam por ela).
+- APIs: `GET/POST /api/etiquetas`, `POST /api/etiquetas/juntar`, `POST /api/etiquetas/apagar`. `/crm?ver=lista&etiqueta=<id>` abre a lista já filtrada.
+
 ## Velocidade das conversas
 
 - `prefetchRecentMedia` (timer de 15 s): baixa da Evolution fotos, áudios e figurinhas dos últimos 2 dias que ainda não estão em `message_media` (até 6 por rodada; desiste depois de 3 falhas). Abrir a conversa não depende mais da Evolution.

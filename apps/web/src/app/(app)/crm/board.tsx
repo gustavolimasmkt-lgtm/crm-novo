@@ -90,6 +90,7 @@ export function Board({
   canSettings,
   canExport,
   initialView,
+  initialTagId = "",
 }: {
   initial: BoardData;
   initialOpen: string | null;
@@ -102,12 +103,13 @@ export function Board({
   canSettings: boolean;
   canExport: boolean;
   initialView: "quadro" | "lista";
+  initialTagId?: string;
 }) {
   const [board, setBoard] = useState(initial);
   const [pipelineId, setPipelineId] = useState(initial.pipeline.id);
   const [q, setQ] = useState("");
   const [owner, setOwner] = useState("");
-  const [tagId, setTagId] = useState("");
+  const [tagId, setTagId] = useState(initialTagId);
   const [open, setOpen] = useState<string | null>(initialOpen);
   const [view, setView] = useState(initialView);
   const [tick, setTick] = useState(0);

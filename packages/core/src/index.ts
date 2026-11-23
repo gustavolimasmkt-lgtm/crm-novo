@@ -28,6 +28,7 @@ export * from "./services/password.js";
 export * from "./services/quick-replies.js";
 export * from "./services/rotation.js";
 export * from "./services/schedule.js";
+export * from "./services/tags.js";
 export * from "./services/scheduled.js";
 export * from "./services/setup.js";
 export * from "./services/summary.js";
