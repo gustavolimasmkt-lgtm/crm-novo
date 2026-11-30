@@ -148,6 +148,13 @@
       "when": 1796029100439,
       "tag": "0020_follow_up_perda",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796042093075,
+      "tag": "0021_logo_empresa",
+      "breakpoints": true
     }
   ]
 }

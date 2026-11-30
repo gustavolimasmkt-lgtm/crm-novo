@@ -32,7 +32,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { logoutAction, switchOrgAction } from "@/app/actions/auth";
 import { Avatar, cx } from "./ui";
 
-type Org = { id: string; name: string };
+type Org = { id: string; name: string; logoVersion?: number | null };
 type NavItem = { href: string; label: string; icon: ReactNode; primary?: boolean; group?: GroupId };
 type GroupId = "dia" | "vendas" | "automacao" | "marketing" | "config";
 const GROUPS: { id: GroupId; label: string }[] = [
@@ -278,9 +278,7 @@ function OrgSwitcher({ org, orgs, compact }: { org: Org; orgs: Org[]; compact?: 
           compact ? "h-9 px-2" : "h-12 w-full px-2",
         )}
       >
-        <span className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-accent text-white">
-          <Building2 size={17} />
-        </span>
+        <OrgLogo org={org} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[15px] font-semibold">{org.name}</span>
         </span>
@@ -296,11 +294,12 @@ function OrgSwitcher({ org, orgs, compact }: { org: Org; orgs: Org[]; compact?: 
               <input type="hidden" name="organizationId" value={o.id} />
               <button
                 className={cx(
-                  "flex h-9 w-full items-center rounded-lg px-3 text-left text-[15px] hover:bg-fill",
+                  "flex h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[15px] hover:bg-fill",
                   o.id === org.id && "font-semibold text-accent",
                 )}
               >
-                {o.name}
+                <OrgLogo org={o} size={22} />
+                <span className="truncate">{o.name}</span>
               </button>
             </form>
           ))}
@@ -324,5 +323,29 @@ function PendingSpinner() {
       aria-hidden
       className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent opacity-70"
     />
+  );
+}
+
+/** Logo da empresa (ou o ícone padrão quando não tem). */
+function OrgLogo({ org, size = 32 }: { org: Org; size?: number }) {
+  if (org.logoVersion)
+    return (
+      // biome-ignore lint/performance/noImgElement: logo servido pela API
+      <img
+        src={`/api/empresa/${org.id}/logo?v=${org.logoVersion}`}
+        alt=""
+        width={size}
+        height={size}
+        className="shrink-0 rounded-[9px] bg-white object-contain"
+        style={{ width: size, height: size }}
+      />
+    );
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-[9px] bg-accent text-white"
+      style={{ width: size, height: size }}
+    >
+      <Building2 size={Math.round(size * 0.53)} />
+    </span>
   );
 }

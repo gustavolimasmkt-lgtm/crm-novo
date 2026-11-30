@@ -38,11 +38,23 @@ export const organizations = pgTable(
       .$type<OrgLimits>()
       .notNull()
       .default({ whatsappConnections: 1, aiCreditsMonthly: 50000 }),
+    /** Quando o logo mudou (null = sem logo). Vai na URL da imagem para atualizar o cache. */
+    logoUpdatedAt: timestamp("logo_updated_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [uniqueIndex("organizations_slug_uq").on(t.slug)],
 );
+
+/** Logo da empresa (quadrado, já reduzido no navegador). Separado para não pesar nas consultas da empresa. */
+export const organizationLogos = pgTable("organization_logos", {
+  organizationId: uuid("organization_id")
+    .primaryKey()
+    .references(() => organizations.id, { onDelete: "cascade" }),
+  mime: text("mime").notNull(),
+  data: bytea("data").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export type OrgLimits = { whatsappConnections: number; aiCreditsMonthly: number };
 
@@ -826,7 +838,7 @@ export const notificationOutbox = pgTable(
 
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];
 
-export const schemaVersion = 21 as const;
+export const schemaVersion = 22 as const;
 export type Role = (typeof roleEnum.enumValues)[number];
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",

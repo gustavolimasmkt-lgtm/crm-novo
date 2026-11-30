@@ -126,6 +126,11 @@ npx playwright test
 - Várias fotos: passo `media` de `kind: image` tem `extra` (até 9 a mais, total 10). O motor envia todas em seguida (1,2 s entre elas), legenda só na primeira; num fluxo automático o passo inteiro gasta uma vaga do anti-bloqueio.
 - Duplicar: `duplicateFlow` copia gatilho, passos (as mídias são referenciadas, não copiadas) e opções, sempre desligado.
 
+## Aparência, nome e logo da empresa
+
+- Modo de cor: cookie `crm-tema` (`auto|claro|escuro`, `lib/theme.ts`); o layout raiz põe `light`/`dark` no `<html>`. `.light` desliga o bloco escuro do `prefers-color-scheme`; `:root.dark` força o escuro.
+- Nome e logo: `services/branding.ts` (só admin ou Master). Logo em `organization_logos` (bytea, tipo conferido pela assinatura do arquivo, até 1 MB) e `organizations.logo_updated_at` como versão. `GET /api/empresa/[id]/logo?v=` é público (o celular busca o ícone sem login). O layout `(app)` usa o logo como ícone e o nome como título do app.
+
 ## Follow up e motivo da perda
 
 - `deals.follow_up_on` (date, dia de Brasília) e `deals.follow_up_daily`; `setDealFollowUp` (ação `followup` em `/api/crm/negociacoes/[id]`). Filtro `followup=hoje|marcado` no quadro e na lista (`followUpCondition`): só abertas; hoje = diário ou data até hoje.

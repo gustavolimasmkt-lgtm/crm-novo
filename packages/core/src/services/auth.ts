@@ -19,7 +19,14 @@ const FAILED_WINDOW_MIN = 15;
 export type SessionContext = {
   sessionId: string;
   user: { id: string; name: string; email: string; isMaster: boolean };
-  organization: { id: string; name: string; slug: string; status: "active" | "suspended" } | null;
+  organization: {
+    id: string;
+    name: string;
+    slug: string;
+    status: "active" | "suspended";
+    /** Versão do logo (null = sem logo). */
+    logoVersion: number | null;
+  } | null;
   role: Role | null;
 };
 
@@ -101,7 +108,13 @@ export async function getSession(
     });
     const allowed = user.isMaster || (member?.active && org?.status === "active");
     if (org && allowed) {
-      organization = { id: org.id, name: org.name, slug: org.slug, status: org.status };
+      organization = {
+        id: org.id,
+        name: org.name,
+        slug: org.slug,
+        status: org.status,
+        logoVersion: org.logoUpdatedAt ? org.logoUpdatedAt.getTime() : null,
+      };
       role = member?.active ? member.role : user.isMaster ? "admin" : null;
     }
   }
@@ -125,6 +138,7 @@ export async function listMyOrganizations(db: Database, userId: string, isMaster
         name: organizations.name,
         slug: organizations.slug,
         status: organizations.status,
+        logoUpdatedAt: organizations.logoUpdatedAt,
       })
       .from(organizations)
       .orderBy(organizations.name);
@@ -135,6 +149,7 @@ export async function listMyOrganizations(db: Database, userId: string, isMaster
       name: organizations.name,
       slug: organizations.slug,
       status: organizations.status,
+      logoUpdatedAt: organizations.logoUpdatedAt,
     })
     .from(memberships)
     .innerJoin(organizations, eq(organizations.id, memberships.organizationId))

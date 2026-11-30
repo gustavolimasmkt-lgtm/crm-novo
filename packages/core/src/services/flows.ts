@@ -612,7 +612,9 @@ export async function processFlows(
                 stageChangedAt: new Date(),
                 closedAt: to.kind === "won" || to.kind === "lost" ? new Date() : null,
                 lostReason: to.kind === "lost" ? `Automático: fluxo ${flow.name}`.slice(0, 200) : null,
-                ...(to.kind === "won" || to.kind === "lost" ? { followUpOn: null, followUpDaily: false } : {}),
+                ...(to.kind === "won" || to.kind === "lost"
+                  ? { followUpOn: null, followUpDaily: false }
+                  : {}),
                 updatedAt: new Date(),
               })
               .where(eq(deals.id, d.id));

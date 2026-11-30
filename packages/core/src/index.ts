@@ -8,6 +8,7 @@ export { decryptSecret, encryptSecret } from "./secret.js";
 export * from "./services/agent.js";
 export * from "./services/auth.js";
 export * from "./services/automations.js";
+export * from "./services/branding.js";
 export * from "./services/campaigns.js";
 export * from "./services/catalog.js";
 export * from "./services/connections.js";
