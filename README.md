@@ -130,6 +130,7 @@ npx playwright test
 
 - `deals.follow_up_on` (date, dia de Brasília) e `deals.follow_up_daily`; `setDealFollowUp` (ação `followup` em `/api/crm/negociacoes/[id]`). Filtro `followup=hoje|marcado` no quadro e na lista (`followUpCondition`): só abertas; hoje = diário ou data até hoje.
 - `deals.lost_reason`: `moveDeal(..., lostReason)` grava ao ir para etapa de perda e apaga ao sair; `setDealLostReason` (ação `lost_reason`). Ganhar ou perder zera o follow up. Sugestões em `LOST_REASONS` (core) e `crm/deal-extras.tsx` (tela).
+- Ações em massa `lost_reason` e `followup` em `bulkDeals`. O Quadro reusa a `BulkBar` da Lista (modo Selecionar; `POST /api/crm/lista/acoes` com `ids`).
 
 ## Lista do CRM e inatividade
 

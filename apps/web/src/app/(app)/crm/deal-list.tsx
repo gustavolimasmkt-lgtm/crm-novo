@@ -4,7 +4,9 @@ import { ArrowDown, ArrowUp, Car, Download, SlidersHorizontal, ThumbsDown, Thumb
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DISQUALIFY_REASONS } from "@/components/qualify";
 import { Avatar, Button, cx, Input, Notice, Select } from "@/components/ui";
-import { FollowUpBadge, LOST_REASONS, LostReasonLine } from "./deal-extras";
+import { FollowUpBadge, LOST_REASONS, LostReasonLine, todaySP } from "./deal-extras";
+
+const OTHER = "__outro";
 
 type Row = {
   id: string;
@@ -526,7 +528,8 @@ export function DealList({
   );
 }
 
-function BulkBar({
+/** Barra de ações em massa: usada na Lista e no Quadro do CRM. */
+export function BulkBar({
   count,
   canSelectAll,
   total,
@@ -554,6 +557,7 @@ function BulkBar({
   const [kind, setKind] = useState("");
   const [value, setValue] = useState("");
   const [lostReason, setLostReason] = useState("");
+  const [other, setOther] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
 
@@ -565,6 +569,20 @@ function BulkBar({
           { type: "move", stageId: value, ...(toLost && lostReason ? { lostReason } : {}) },
           "Movidas",
         );
+      if (kind === "lost_reason")
+        await apply(
+          { type: "lost_reason", reason: value === OTHER ? other.trim() : value },
+          "Motivo da perda",
+        );
+      if (kind === "followup") {
+        const [mode, date] =
+          value === "pick"
+            ? ["date", other]
+            : value === "daily" || value === "none"
+              ? [value, undefined]
+              : ["date", todaySP(Number(value))];
+        await apply({ type: "followup", mode, ...(date ? { date } : {}) }, "Follow up");
+      }
       if (kind === "assign")
         await apply({ type: "assign", userId: value === "none" ? null : value }, "Atribuídas");
       if (kind === "tag") await apply({ type: "tag", name: value }, "Etiqueta aplicada");
@@ -577,20 +595,30 @@ function BulkBar({
       setKind("");
       setValue("");
       setLostReason("");
+      setOther("");
       setConfirmDel(false);
     } finally {
       setBusy(false);
     }
   }
   const needsValue =
-    kind === "move" || kind === "assign" || kind === "tag" || kind === "list_add" || kind === "list_remove";
+    kind === "move" ||
+    kind === "assign" ||
+    kind === "tag" ||
+    kind === "list_add" ||
+    kind === "list_remove" ||
+    kind === "lost_reason" ||
+    kind === "followup";
+  // "Outro motivo" e "Escolher dia" precisam do texto/data.
+  const needsOther = (kind === "lost_reason" && value === OTHER) || (kind === "followup" && value === "pick");
   const lists = tags.filter((t) => t.kind === "dispatch");
   const toLost = kind === "move" && stages.find((s) => s.id === value)?.kind === "lost";
-  const ready = kind && (!needsValue || value) && (kind !== "delete" || confirmDel);
+  const ready =
+    kind && (!needsValue || value) && (!needsOther || other.trim()) && (kind !== "delete" || confirmDel);
 
   return (
     <div
-      className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] bg-ink px-4 py-2.5 text-[14px] text-bg shadow-float"
+      className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] bg-ink px-4 py-2.5 text-[14px] text-bg shadow-float md:top-2"
       data-testid="acoes-massa"
     >
       <span className="font-semibold">
@@ -604,7 +632,7 @@ function BulkBar({
       <button type="button" className="text-bg/70 underline" onClick={onClear}>
         Limpar
       </button>
-      <div className="ml-auto flex flex-wrap items-center gap-2 text-ink">
+      <div className="ml-auto flex flex-wrap items-center gap-2 text-ink [&_input:not([type=checkbox])]:bg-surface [&_select]:bg-surface">
         <Select
           aria-label="Ação em massa"
           value={kind}
@@ -617,6 +645,8 @@ function BulkBar({
         >
           <option value="">Escolha a ação…</option>
           <option value="move">Mover para etapa</option>
+          <option value="lost_reason">Motivo da perda (perdidas)</option>
+          <option value="followup">Follow up</option>
           {canReassign && <option value="assign">Trocar responsável</option>}
           <option value="tag">Adicionar etiqueta</option>
           <option value="list_add">Colocar na lista de disparo</option>
@@ -654,6 +684,58 @@ function BulkBar({
               </option>
             ))}
           </Select>
+        )}
+        {kind === "lost_reason" && (
+          <Select
+            aria-label="Motivo da perda em massa"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="h-8 w-48 text-[13px]"
+          >
+            <option value="">Motivo…</option>
+            {LOST_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+            <option value={OTHER}>Outro motivo…</option>
+          </Select>
+        )}
+        {kind === "lost_reason" && value === OTHER && (
+          <Input
+            aria-label="Outro motivo"
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+            maxLength={200}
+            placeholder="Escreva o motivo"
+            className="h-8 w-48 text-[13px]"
+          />
+        )}
+        {kind === "followup" && (
+          <Select
+            aria-label="Follow up em massa"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="h-8 w-44 text-[13px]"
+          >
+            <option value="">Quando…</option>
+            <option value="0">Hoje</option>
+            <option value="1">Amanhã</option>
+            <option value="3">Daqui 3 dias</option>
+            <option value="7">Daqui 7 dias</option>
+            <option value="pick">Escolher dia…</option>
+            <option value="daily">Diário</option>
+            <option value="none">Tirar follow up</option>
+          </Select>
+        )}
+        {kind === "followup" && value === "pick" && (
+          <Input
+            type="date"
+            aria-label="Dia do follow up em massa"
+            value={other}
+            onChange={(e) => setOther(e.target.value)}
+            className="h-8 w-40 text-[13px]"
+          />
         )}
         {kind === "assign" && (
           <Select

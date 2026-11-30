@@ -145,6 +145,31 @@ describe("lista do CRM", () => {
     );
     expect((await listDeals(db, admin, org.id, { qualification: "disqualified" })).total).toBe(3);
 
+    // Follow up em massa; motivo da perda só vale para as perdidas.
+    expect(await bulkDeals(db, seller, org.id, { ids }, { type: "followup", mode: "daily" })).toMatchObject({
+      done: 3,
+    });
+    expect((await listDeals(db, admin, org.id, { followUp: "hoje" })).total).toBe(3);
+    const perdido = p?.stages.find((s) => s.kind === "lost");
+    await bulkDeals(
+      db,
+      seller,
+      org.id,
+      { ids: ids.slice(0, 2) },
+      {
+        type: "move",
+        stageId: perdido?.id ?? "",
+        lostReason: "Achou caro",
+      },
+    );
+    expect(
+      await bulkDeals(db, seller, org.id, { ids }, { type: "lost_reason", reason: "Comprou em outra loja" }),
+    ).toMatchObject({ done: 2, failed: 1 });
+    const rows = (await listDeals(db, admin, org.id, {})).rows;
+    expect(rows.filter((r) => r.lostReason === "Comprou em outra loja")).toHaveLength(2);
+    // Perdeu: tira o follow up; a aberta continua com diário.
+    expect((await listDeals(db, admin, org.id, { followUp: "hoje" })).total).toBe(1);
+
     await expect(bulkDeals(db, seller, org.id, { ids }, { type: "delete" })).rejects.toThrow(/excluem/);
     expect(await bulkDeals(db, admin, org.id, { ids: [...ids, "lixo"] }, { type: "delete" })).toMatchObject({
       done: 3,

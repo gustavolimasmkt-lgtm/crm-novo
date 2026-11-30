@@ -98,4 +98,33 @@ test("follow up no card (diário e dia marcado), filtro de hoje e motivo da perd
     page.getByTestId("lista-linha").filter({ hasText: "Ana" }).getByTestId("follow-up"),
   ).toHaveText("Follow up diário");
   await page.screenshot({ path: `test-results/followup-${testInfo.project.name}.png`, fullPage: true });
+
+  // Quadro: seleciona várias e move de uma vez (para Perdido, com motivo).
+  await page.getByRole("tab", { name: "Quadro" }).click();
+  await page.getByRole("button", { name: "Selecionar várias" }).click();
+  await card("Ana").click(); // no modo seleção o toque marca, não abre
+  await expect(panel).toHaveCount(0);
+  await expect(card("Ana")).toHaveAttribute("aria-pressed", "true");
+  const barra = page.getByTestId("acoes-massa");
+  await expect(barra).toContainText("1 selecionada");
+  await page.screenshot({ path: `test-results/selecao-${testInfo.project.name}.png` });
+  await barra.getByLabel("Ação em massa").selectOption("move");
+  await barra.getByLabel("Etapa de destino").selectOption({ label: "Perdido" });
+  await barra.getByLabel("Motivo da perda").selectOption("Sem crédito aprovado");
+  await barra.getByRole("button", { name: "Aplicar" }).click();
+  await expect(page.getByText("Movidas: 1 de 1.")).toBeVisible();
+  await expect(perdido.getByTestId("deal-card").filter({ hasText: "Ana" })).toContainText(
+    "Sem crédito aprovado",
+  );
+
+  // Motivo da perda em massa: marca a coluna Perdido inteira e troca o motivo.
+  await page.getByLabel("Selecionar todas de Perdido").check();
+  await expect(barra).toContainText("2 selecionadas");
+  await barra.getByLabel("Ação em massa").selectOption("lost_reason");
+  await barra.getByLabel("Motivo da perda em massa").selectOption("Carro já vendido");
+  await barra.getByRole("button", { name: "Aplicar" }).click();
+  await expect(page.getByText("Motivo da perda: 2 de 2.")).toBeVisible();
+  await expect(perdido.getByTestId("motivo-perda")).toHaveText(["Carro já vendido", "Carro já vendido"]);
+  await page.getByRole("button", { name: "Parar de selecionar" }).click();
+  await expect(page.getByTestId("acoes-massa")).toHaveCount(0);
 });

@@ -2,6 +2,9 @@
 
 import {
   Car,
+  CheckSquare,
+  KanbanSquare,
+  List,
   ListTodo,
   MessageCircle,
   Plus,
@@ -21,7 +24,7 @@ import { Avatar, Badge, Button, cx, Field, Input, Notice, Select } from "@/compo
 import { formatPhone } from "@/lib/format";
 import { subscribeLive } from "@/lib/live";
 import { FollowUpBadge, LostReasonDialog, LostReasonLine, LostReasonPicker, todaySP } from "./deal-extras";
-import { DealList } from "./deal-list";
+import { BulkBar, DealList } from "./deal-list";
 import { DealSchedule } from "./deal-schedule";
 
 type Deal = {
@@ -115,10 +118,62 @@ export function Board({
   const [owner, setOwner] = useState("");
   const [tagId, setTagId] = useState(initialTagId);
   const [followUp, setFollowUp] = useState("");
+  // Seleção em massa no quadro: toca nas fichas (ou marca a coluna) e aplica uma ação.
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null);
+  const togglePick = (ids: string[], on?: boolean) =>
+    setPicked((cur) => {
+      const n = new Set(cur);
+      const add = on ?? !ids.every((i) => n.has(i));
+      for (const i of ids) {
+        if (add) n.add(i);
+        else n.delete(i);
+      }
+      return n;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+  async function applyBulk(action: Record<string, unknown>, label: string) {
+    setBulkNotice(null);
+    setError(null);
+    try {
+      const r = await fetch("/api/crm/lista/acoes", {
+        method: "POST",
+        body: JSON.stringify({ ids: [...picked], action }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error ?? "Falhou.");
+      setBulkNotice(
+        `${label}: ${j.done} de ${j.total}${j.failed ? ` (${j.failed} não deu: ${j.error ?? "sem permissão"})` : ""}.`,
+      );
+      setPicked(new Set());
+      load();
+      setTick((n) => n + 1);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
   // Arrastou para uma etapa de perda: pergunta o motivo antes de mover.
   const [askLost, setAskLost] = useState<{ dealId: string; stageId: string; title: string } | null>(null);
   const [open, setOpen] = useState<string | null>(initialOpen);
   const [view, setView] = useState(initialView);
+  // Trocou para a Lista: sai da seleção do quadro. Esc também sai.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reage só à troca de visão
+  useEffect(() => {
+    if (view !== "quadro") stopSelecting();
+  }, [view]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stopSelecting só limpa estado
+  useEffect(() => {
+    if (!selecting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector('[role="dialog"]')) stopSelecting();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selecting]);
   const [tick, setTick] = useState(0);
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -253,13 +308,21 @@ export function Board({
               type="button"
               role="tab"
               aria-selected={view === v}
+              aria-label={v === "quadro" ? "Quadro" : "Lista"}
+              title={v === "quadro" ? "Quadro" : "Lista"}
               onClick={() => setView(v)}
               className={cx(
-                "rounded-full px-3 py-1.5 md:py-1",
+                "flex items-center rounded-full px-2.5 py-1.5 md:px-3 md:py-1",
                 view === v ? "bg-surface shadow-sm" : "text-ink-2",
               )}
             >
-              {v === "quadro" ? "Quadro" : "Lista"}
+              {/* No celular só o ícone (cabe tudo numa linha). */}
+              {v === "quadro" ? (
+                <KanbanSquare size={16} className="md:hidden" />
+              ) : (
+                <List size={16} className="md:hidden" />
+              )}
+              <span className="hidden md:inline">{v === "quadro" ? "Quadro" : "Lista"}</span>
             </button>
           ))}
         </div>
@@ -286,6 +349,20 @@ export function Board({
                 <Settings2 size={15} /> <span className="hidden md:inline">Configurar</span>
               </Link>
             </>
+          )}
+          {view === "quadro" && (
+            <Button
+              size="sm"
+              variant={selecting ? "primary" : "secondary"}
+              onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+              aria-label={selecting ? "Parar de selecionar" : "Selecionar várias"}
+              aria-pressed={selecting}
+              title={selecting ? "Parar de selecionar" : "Selecionar várias"}
+              className="w-9 px-0 md:w-auto md:px-3"
+            >
+              <CheckSquare size={15} />{" "}
+              <span className="hidden md:inline">{selecting ? "Parar de selecionar" : "Selecionar"}</span>
+            </Button>
           )}
           <Button
             size="sm"
@@ -388,6 +465,31 @@ export function Board({
         </div>
       )}
 
+      {view === "quadro" && selecting && (
+        <div className="mb-3 space-y-2">
+          {picked.size > 0 ? (
+            <BulkBar
+              count={picked.size}
+              canSelectAll={false}
+              total={picked.size}
+              onSelectAll={() => {}}
+              onClear={() => setPicked(new Set())}
+              stages={board.stages.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))}
+              people={people}
+              tags={tags}
+              canReassign={canReassign}
+              canDelete={canDelete}
+              apply={applyBulk}
+            />
+          ) : (
+            <p className="rounded-[var(--radius-card)] bg-accent-soft px-4 py-2.5 text-[14px] text-accent">
+              Toque nas fichas para selecionar (ou marque a coluna inteira). Depois escolha a ação.
+            </p>
+          )}
+          {bulkNotice && <Notice tone="ok">{bulkNotice}</Notice>}
+        </div>
+      )}
+
       {view === "lista" ? (
         <DealList
           pipelineId={pipelineId}
@@ -466,6 +568,21 @@ export function Board({
                 <div className="flex items-center gap-2 px-3 pb-2 pt-3">
                   <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.color }} />
                   <h2 className="min-w-0 flex-1 truncate text-[14px] font-semibold">{s.name}</h2>
+                  {selecting && s.deals.length > 0 && (
+                    <input
+                      type="checkbox"
+                      aria-label={`Selecionar todas de ${s.name}`}
+                      title="Selecionar todas desta etapa"
+                      checked={s.deals.every((d) => picked.has(d.id))}
+                      onChange={(e) =>
+                        togglePick(
+                          s.deals.map((d) => d.id),
+                          e.target.checked,
+                        )
+                      }
+                      className="size-5 accent-[var(--accent)] md:size-4"
+                    />
+                  )}
                   <span className="text-[13px] text-ink-3">{s.count}</span>
                 </div>
                 {board.showValues && (
@@ -476,7 +593,8 @@ export function Board({
                     <button
                       key={d.id}
                       type="button"
-                      draggable
+                      draggable={!selecting}
+                      aria-pressed={selecting ? picked.has(d.id) : undefined}
                       data-testid="deal-card"
                       onDragStart={(e) => {
                         dragging.current = d.id;
@@ -485,11 +603,27 @@ export function Board({
                       onDragEnd={() => {
                         dragging.current = null;
                       }}
-                      onClick={() => setOpen(d.id)}
-                      className="block w-full rounded-xl bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition hover:shadow-md"
+                      onClick={() => (selecting ? togglePick([d.id]) : setOpen(d.id))}
+                      className={cx(
+                        "block w-full rounded-xl bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition hover:shadow-md",
+                        selecting && picked.has(d.id) && "ring-2 ring-accent",
+                      )}
                     >
                       <div className="flex items-start justify-between gap-2">
-                        <p className="line-clamp-2 text-[15px] font-medium leading-snug">{d.title}</p>
+                        {selecting && (
+                          <span
+                            aria-hidden
+                            className={cx(
+                              "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-md border-2 text-[12px] font-bold text-white",
+                              picked.has(d.id) ? "border-accent bg-accent" : "border-ink-3/50",
+                            )}
+                          >
+                            {picked.has(d.id) ? "✓" : ""}
+                          </span>
+                        )}
+                        <p className="line-clamp-2 min-w-0 flex-1 text-[15px] font-medium leading-snug">
+                          {d.title}
+                        </p>
                         <span className="shrink-0 text-[11px] text-ink-3">#{d.number}</span>
                       </div>
                       {d.interest && (

@@ -34,6 +34,8 @@ import {
   followUpCondition,
   moveDeal,
   removeDealTag,
+  setDealFollowUp,
+  setDealLostReason,
   setDealQualification,
 } from "./crm.js";
 import { AppError } from "./errors.js";
@@ -288,6 +290,15 @@ export async function exportDealsCsv(db: Database, actor: ActorU, organizationId
 
 export const bulkActionInput = z.discriminatedUnion("type", [
   z.object({ type: z.literal("move"), stageId: uuid, lostReason: z.string().max(200).optional() }),
+  z.object({
+    type: z.literal("lost_reason"),
+    reason: z.string().trim().min(1, "Escolha o motivo da perda.").max(200),
+  }),
+  z.object({
+    type: z.literal("followup"),
+    mode: z.enum(["none", "date", "daily"]),
+    date: z.string().optional(),
+  }),
   z.object({ type: z.literal("assign"), userId: z.union([uuid, z.null()]) }),
   z.object({ type: z.literal("tag"), name: z.string().trim().min(1, "Informe a etiqueta.").max(40) }),
   z.object({
@@ -354,6 +365,18 @@ export async function bulkDeals(
       switch (action.type) {
         case "move":
           await moveDeal(db, actor, organizationId, id, action.stageId, action.lostReason);
+          break;
+        case "lost_reason":
+          await setDealLostReason(db, actor, organizationId, id, action.reason);
+          break;
+        case "followup":
+          await setDealFollowUp(
+            db,
+            actor,
+            organizationId,
+            id,
+            action.mode === "date" ? { mode: "date", date: action.date ?? "" } : { mode: action.mode },
+          );
           break;
         case "assign":
           await assignDeal(db, actor, organizationId, id, action.userId);
