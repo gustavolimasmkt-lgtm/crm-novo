@@ -126,6 +126,11 @@ npx playwright test
 - Várias fotos: passo `media` de `kind: image` tem `extra` (até 9 a mais, total 10). O motor envia todas em seguida (1,2 s entre elas), legenda só na primeira; num fluxo automático o passo inteiro gasta uma vaga do anti-bloqueio.
 - Duplicar: `duplicateFlow` copia gatilho, passos (as mídias são referenciadas, não copiadas) e opções, sempre desligado.
 
+## Follow up e motivo da perda
+
+- `deals.follow_up_on` (date, dia de Brasília) e `deals.follow_up_daily`; `setDealFollowUp` (ação `followup` em `/api/crm/negociacoes/[id]`). Filtro `followup=hoje|marcado` no quadro e na lista (`followUpCondition`): só abertas; hoje = diário ou data até hoje.
+- `deals.lost_reason`: `moveDeal(..., lostReason)` grava ao ir para etapa de perda e apaga ao sair; `setDealLostReason` (ação `lost_reason`). Ganhar ou perder zera o follow up. Sugestões em `LOST_REASONS` (core) e `crm/deal-extras.tsx` (tela).
+
 ## Lista do CRM e inatividade
 
 - `listDeals` / `exportDealsCsv` / `bulkDeals` (services/deal-list.ts): mesmos filtros (`dealFilterInput`), lidos da URL em `api/crm/lista/filters.ts`.

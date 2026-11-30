@@ -15,6 +15,7 @@ export function filtersFrom(u: URLSearchParams): DealFilter {
     createdFrom: g("de"),
     createdTo: g("ate"),
     idleDays: g("parada") as unknown as number | undefined,
+    followUp: g("followup") as DealFilter["followUp"],
     q: g("q"),
     sort: g("ordem") as DealFilter["sort"],
     dir: g("dir") as DealFilter["dir"],

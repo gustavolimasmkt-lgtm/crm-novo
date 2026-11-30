@@ -11,6 +11,7 @@ export const GET = withOrg(async (req, ctx) => {
     q: u.get("q") ?? undefined,
     assignedUserId: u.get("responsavel") ?? undefined,
     tagId: u.get("etiqueta") ?? undefined,
+    followUp: u.get("followup") ?? undefined,
   });
   return Response.json(board, { headers: { "cache-control": "no-store" } });
 });

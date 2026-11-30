@@ -141,6 +141,13 @@
       "when": 1793649471670,
       "tag": "0019_listas_disparo",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796029100439,
+      "tag": "0020_follow_up_perda",
+      "breakpoints": true
     }
   ]
 }

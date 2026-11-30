@@ -4,12 +4,16 @@ import { ArrowDown, ArrowUp, Car, Download, SlidersHorizontal, ThumbsDown, Thumb
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DISQUALIFY_REASONS } from "@/components/qualify";
 import { Avatar, Button, cx, Input, Notice, Select } from "@/components/ui";
+import { FollowUpBadge, LOST_REASONS, LostReasonLine } from "./deal-extras";
 
 type Row = {
   id: string;
   number: number;
   title: string;
   interest: string | null;
+  followUpOn: string | null;
+  followUpDaily: boolean;
+  lostReason: string | null;
   valueCents: number | null;
   stageId: string;
   stageName: string;
@@ -26,6 +30,7 @@ type Row = {
 };
 type ListData = { total: number; page: number; pageSize: number; showValues: boolean; rows: Row[] };
 type Opt = { id: string; name: string; kind?: "organize" | "dispatch" };
+type StageOpt = { id: string; name: string; kind?: string };
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 const date = (iso: string) =>
@@ -65,6 +70,7 @@ export function DealList({
   q,
   owner,
   tagId,
+  followUp = "",
   stages,
   sources,
   tags,
@@ -80,7 +86,8 @@ export function DealList({
   q: string;
   owner: string;
   tagId: string;
-  stages: Opt[];
+  followUp?: string;
+  stages: StageOpt[];
   sources: Opt[];
   tags: Opt[];
   people: Opt[];
@@ -105,6 +112,7 @@ export function DealList({
     if (q.trim()) p.set("q", q.trim());
     if (owner) p.set("responsavel", owner);
     if (tagId) p.set("etiqueta", tagId);
+    if (followUp) p.set("followup", followUp);
     for (const k of [
       "etapa",
       "status",
@@ -119,7 +127,7 @@ export function DealList({
       if (f[k]) p.set(k, String(f[k]));
     if (f.anuncio) p.set("anuncio", "1");
     return p.toString();
-  }, [pipelineId, q, owner, tagId, f]);
+  }, [pipelineId, q, owner, tagId, followUp, f]);
 
   // Filtro mudou: volta para a página 1 e limpa a seleção.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reage só à troca do filtro
@@ -428,6 +436,11 @@ export function DealList({
                     {r.contactName && r.contactName !== r.title ? `${r.contactName} · ` : ""}
                     {phone(r.contactPhone)}
                   </p>
+                  {(r.followUpDaily || r.followUpOn) && (
+                    <div className="mt-0.5">
+                      <FollowUpBadge on={r.followUpOn} daily={r.followUpDaily} size="sm" />
+                    </div>
+                  )}
                   {r.interest && (
                     <p className="flex items-center gap-1 truncate text-[12px] font-medium text-accent">
                       <Car size={12} className="shrink-0" /> {r.interest}
@@ -439,6 +452,7 @@ export function DealList({
                     <span className="size-2 rounded-full" style={{ background: r.stageColor }} />
                     {r.stageName}
                   </span>
+                  <LostReasonLine reason={r.lostReason} />
                   {r.tagNames.length > 0 && (
                     <p className="truncate text-[11px] text-ink-3">{r.tagNames.join(", ")}</p>
                   )}
@@ -530,7 +544,7 @@ function BulkBar({
   total: number;
   onSelectAll: () => void;
   onClear: () => void;
-  stages: Opt[];
+  stages: StageOpt[];
   people: Opt[];
   tags: Opt[];
   canReassign: boolean;
@@ -539,13 +553,18 @@ function BulkBar({
 }) {
   const [kind, setKind] = useState("");
   const [value, setValue] = useState("");
+  const [lostReason, setLostReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
 
   async function run() {
     setBusy(true);
     try {
-      if (kind === "move") await apply({ type: "move", stageId: value }, "Movidas");
+      if (kind === "move")
+        await apply(
+          { type: "move", stageId: value, ...(toLost && lostReason ? { lostReason } : {}) },
+          "Movidas",
+        );
       if (kind === "assign")
         await apply({ type: "assign", userId: value === "none" ? null : value }, "Atribuídas");
       if (kind === "tag") await apply({ type: "tag", name: value }, "Etiqueta aplicada");
@@ -557,6 +576,7 @@ function BulkBar({
       if (kind === "delete") await apply({ type: "delete" }, "Excluídas");
       setKind("");
       setValue("");
+      setLostReason("");
       setConfirmDel(false);
     } finally {
       setBusy(false);
@@ -565,6 +585,7 @@ function BulkBar({
   const needsValue =
     kind === "move" || kind === "assign" || kind === "tag" || kind === "list_add" || kind === "list_remove";
   const lists = tags.filter((t) => t.kind === "dispatch");
+  const toLost = kind === "move" && stages.find((s) => s.id === value)?.kind === "lost";
   const ready = kind && (!needsValue || value) && (kind !== "delete" || confirmDel);
 
   return (
@@ -615,6 +636,21 @@ function BulkBar({
             {stages.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
+              </option>
+            ))}
+          </Select>
+        )}
+        {toLost && (
+          <Select
+            aria-label="Motivo da perda"
+            value={lostReason}
+            onChange={(e) => setLostReason(e.target.value)}
+            className="h-8 w-48 text-[13px]"
+          >
+            <option value="">Motivo da perda…</option>
+            {LOST_REASONS.map((r) => (
+              <option key={r} value={r}>
+                {r}
               </option>
             ))}
           </Select>

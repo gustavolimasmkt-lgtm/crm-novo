@@ -42,6 +42,7 @@ import { subscribeLive } from "@/lib/live";
 import { useVisualViewport } from "@/lib/viewport";
 import { mmss, useVoiceRecorder } from "@/lib/voice";
 import { DealPanel } from "../crm/board";
+import { FollowUpBadge } from "../crm/deal-extras";
 
 type Filter = "open" | "unread" | "mine" | "closed" | "all";
 type Conv = {
@@ -151,6 +152,8 @@ type DealChip = {
   qualification: Qualification;
   qualificationReason: string | null;
   interest: string | null;
+  followUpOn?: string | null;
+  followUpDaily?: boolean;
 };
 type FlowRun = {
   id: string;
@@ -696,6 +699,15 @@ function Thread({
                     {thread.deal.interest ? ` · ${thread.deal.interest}` : ""}
                   </span>
                 </Link>
+              )}
+              {thread?.deal && (thread.deal.followUpDaily || thread.deal.followUpOn) && (
+                <div className="mt-0.5">
+                  <FollowUpBadge
+                    on={thread.deal.followUpOn ?? null}
+                    daily={!!thread.deal.followUpDaily}
+                    size="sm"
+                  />
+                </div>
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2">

@@ -407,6 +407,22 @@ export async function syncDealAssignee(
   for (const r of rows) await event(db, organizationId, r.id, null, "assigned", { userId, via: "conversa" });
 }
 
+/** Filtro de follow up (quadro e lista). Só negociações abertas. */
+export function followUpCondition(v: string | undefined): SQL | undefined {
+  const today = sql`(now() at time zone 'America/Sao_Paulo')::date`;
+  if (v === "hoje")
+    return and(
+      isNull(deals.closedAt),
+      or(eq(deals.followUpDaily, true), sql`${deals.followUpOn} <= ${today}`),
+    );
+  if (v === "marcado")
+    return and(
+      isNull(deals.closedAt),
+      or(eq(deals.followUpDaily, true), sql`${deals.followUpOn} is not null`),
+    );
+  return undefined;
+}
+
 export type BoardDeal = {
   id: string;
   number: number;
@@ -426,7 +442,14 @@ export async function getBoard(
   db: Database,
   actor: ActorU,
   organizationId: string,
-  opts: { pipelineId?: string; q?: string; assignedUserId?: string; tagId?: string } = {},
+  opts: {
+    pipelineId?: string;
+    q?: string;
+    assignedUserId?: string;
+    tagId?: string;
+    /** hoje = diário ou dia marcado até hoje (atrasados entram); marcado = qualquer follow up. */
+    followUp?: string;
+  } = {},
 ) {
   const all = await listPipelines(db, organizationId);
   const pipeline = all.find((p) => p.id === opts.pipelineId) ?? all.find((p) => p.isDefault) ?? all[0];
@@ -452,12 +475,17 @@ export async function getBoard(
     conds.push(
       sql`exists (select 1 from ${dealTags} dt where dt.deal_id = ${deals.id} and dt.tag_id = ${opts.tagId})`,
     );
+  const fu = followUpCondition(opts.followUp);
+  if (fu) conds.push(fu);
   const rows = await db
     .select({
       id: deals.id,
       number: deals.number,
       title: deals.title,
       interest: deals.interest,
+      followUpOn: deals.followUpOn,
+      followUpDaily: deals.followUpDaily,
+      lostReason: deals.lostReason,
       valueCents: deals.valueCents,
       stageId: deals.stageId,
       contactId: deals.contactId,
@@ -636,17 +664,97 @@ export async function updateDeal(
   await notifyOrg(db, { o: organizationId, t: "conversation" });
 }
 
+/** Motivo da perda (só em negociação numa etapa de perda). */
+export async function setDealLostReason(
+  db: Database,
+  actor: ActorU,
+  organizationId: string,
+  id: string,
+  raw: string | null,
+) {
+  const d = await loadDeal(db, actor, organizationId, id);
+  const stage = await db.query.pipelineStages.findFirst({ where: eq(pipelineStages.id, d.stageId) });
+  if (stage?.kind !== "lost")
+    throw new AppError("validation", "O motivo da perda é só para negociação perdida.");
+  const reason = cleanReason(raw);
+  if (reason === d.lostReason) return;
+  await db.update(deals).set({ lostReason: reason, updatedAt: new Date() }).where(eq(deals.id, d.id));
+  await event(db, organizationId, d.id, actor.userId, "lost_reason", { to: reason });
+  await notifyOrg(db, { o: organizationId, t: "conversation" });
+}
+
+export const followUpInput = z.discriminatedUnion("mode", [
+  z.object({ mode: z.literal("none") }),
+  z.object({ mode: z.literal("daily") }),
+  z.object({
+    mode: z.literal("date"),
+    date: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Escolha a data do follow up.")
+      .refine((v) => !Number.isNaN(Date.parse(`${v}T12:00:00Z`)), "Data inválida."),
+  }),
+]);
+
+/** Dia de hoje no horário de Brasília (AAAA-MM-DD). */
+export function todaySP(now = new Date()) {
+  return now.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
+/** Follow up da negociação: um dia marcado, todo dia (diário) ou nenhum. Aparece no card do CRM. */
+export async function setDealFollowUp(
+  db: Database,
+  actor: ActorU,
+  organizationId: string,
+  id: string,
+  raw: z.input<typeof followUpInput>,
+) {
+  const p = followUpInput.parse(raw);
+  const d = await loadDeal(db, actor, organizationId, id);
+  const next = {
+    followUpOn: p.mode === "date" ? p.date : null,
+    followUpDaily: p.mode === "daily",
+  };
+  if (next.followUpOn === d.followUpOn && next.followUpDaily === d.followUpDaily) return;
+  await db
+    .update(deals)
+    .set({ ...next, updatedAt: new Date() })
+    .where(eq(deals.id, d.id));
+  await event(db, organizationId, d.id, actor.userId, "followup", { mode: p.mode, date: next.followUpOn });
+  await notifyOrg(db, { o: organizationId, t: "conversation" });
+}
+
+/** Motivos de perda sugeridos (dá para escrever outro). */
+export const LOST_REASONS = [
+  "Comprou em outra loja",
+  "Sem crédito aprovado",
+  "Achou caro",
+  "Desistiu de comprar",
+  "Parou de responder",
+  "Carro já vendido",
+  "Não aceitamos a troca",
+  "Procurava outro carro",
+];
+
+const cleanReason = (r: string | null | undefined) => r?.trim().slice(0, 200) || null;
+
 export async function moveDeal(
   db: Database,
   actor: ActorU,
   organizationId: string,
   id: string,
   stageId: string,
+  /** Ao mover para uma etapa de perda. Sair da perda apaga o motivo. */
+  lostReason?: string | null,
 ) {
   const d = await loadDeal(db, actor, organizationId, id);
   const to = await stageInOrg(db, organizationId, stageId);
-  if (to.id === d.stageId) return;
+  if (to.id === d.stageId) {
+    if (to.kind === "lost" && lostReason !== undefined)
+      await setDealLostReason(db, actor, organizationId, id, lostReason);
+    return;
+  }
   const from = await db.query.pipelineStages.findFirst({ where: eq(pipelineStages.id, d.stageId) });
+  const reason = to.kind === "lost" ? cleanReason(lostReason) : null;
   await db
     .update(deals)
     .set({
@@ -654,6 +762,9 @@ export async function moveDeal(
       pipelineId: to.pipelineId,
       stageChangedAt: new Date(),
       closedAt: CLOSED_KINDS.includes(to.kind) ? new Date() : null,
+      lostReason: reason,
+      // Ganhou ou perdeu: não tem mais follow up.
+      ...(CLOSED_KINDS.includes(to.kind) ? { followUpOn: null, followUpDaily: false } : {}),
       updatedAt: new Date(),
     })
     .where(eq(deals.id, d.id));
@@ -662,6 +773,7 @@ export async function moveDeal(
     to: to.name,
     toId: to.id,
     kind: to.kind,
+    ...(reason ? { reason } : {}),
   });
   await notifyOrg(db, { o: organizationId, t: "conversation" });
 }
@@ -913,6 +1025,8 @@ export async function moveDealSystem(
       pipelineId: to.pipelineId,
       stageChangedAt: new Date(),
       closedAt: CLOSED_KINDS.includes(to.kind) ? new Date() : null,
+      lostReason: to.kind === "lost" ? `Automático: ${via}`.slice(0, 200) : null,
+      ...(CLOSED_KINDS.includes(to.kind) ? { followUpOn: null, followUpDaily: false } : {}),
       updatedAt: new Date(),
     })
     .where(eq(deals.id, d.id));
@@ -944,6 +1058,8 @@ export async function getOpenDealForContact(
       qualification: deals.qualification,
       qualificationReason: deals.qualificationReason,
       interest: deals.interest,
+      followUpOn: deals.followUpOn,
+      followUpDaily: deals.followUpDaily,
     })
     .from(deals)
     .innerJoin(pipelineStages, eq(pipelineStages.id, deals.stageId))

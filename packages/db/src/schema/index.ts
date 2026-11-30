@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -506,6 +507,11 @@ export const deals = pgTable(
     title: text("title").notNull(),
     /** Carro / produto de interesse (aparece no card do kanban). */
     interest: text("interest"),
+    /** Próximo follow up: dia marcado (AAAA-MM-DD) ou todo dia (diário). */
+    followUpOn: date("follow_up_on", { mode: "string" }),
+    followUpDaily: boolean("follow_up_daily").notNull().default(false),
+    /** Motivo da perda (etapa do tipo perdido). */
+    lostReason: text("lost_reason"),
     valueType: dealValueTypeEnum("value_type").notNull().default("single"),
     valueCents: bigint("value_cents", { mode: "number" }).notNull().default(0),
     setupCents: bigint("setup_cents", { mode: "number" }),
@@ -820,7 +826,7 @@ export const notificationOutbox = pgTable(
 
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];
 
-export const schemaVersion = 20 as const;
+export const schemaVersion = 21 as const;
 export type Role = (typeof roleEnum.enumValues)[number];
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",

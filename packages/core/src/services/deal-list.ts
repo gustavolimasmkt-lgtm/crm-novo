@@ -31,6 +31,7 @@ import {
   assignDeal,
   dealVisibility,
   deleteDeal,
+  followUpCondition,
   moveDeal,
   removeDealTag,
   setDealQualification,
@@ -58,8 +59,10 @@ export const dealFilterInput = z.object({
   createdTo: opt(day),
   /** Parado há pelo menos N dias (sem mensagem do cliente nem mudança de etapa). */
   idleDays: opt(z.coerce.number().int().min(1).max(3650)),
+  /** hoje = diário ou com dia marcado até hoje; marcado = qualquer follow up. */
+  followUp: opt(z.enum(["hoje", "marcado"])),
   q: opt(z.string().trim().max(100)),
-  sort: opt(z.enum(["created", "activity", "value", "number", "title"])),
+  sort: opt(z.enum(["created", "activity", "value", "number", "title", "followup"])),
   dir: opt(z.enum(["asc", "desc"])),
   page: opt(z.coerce.number().int().min(1).max(10_000)),
 });
@@ -96,6 +99,7 @@ function conditions(actor: ActorU, organizationId: string, f: z.output<typeof de
   if (f.createdFrom) conds.push(gte(deals.createdAt, brDay(f.createdFrom)));
   if (f.createdTo) conds.push(lt(deals.createdAt, brDay(f.createdTo, 1)));
   if (f.idleDays) conds.push(sql`${lastActivitySql} < now() - make_interval(days => ${f.idleDays})`);
+  conds.push(followUpCondition(f.followUp));
   const q = f.q?.trim();
   if (q) {
     const digits = q.replace(/\D/g, "");
@@ -118,6 +122,9 @@ const columns = {
   number: deals.number,
   title: deals.title,
   interest: deals.interest,
+  followUpOn: deals.followUpOn,
+  followUpDaily: deals.followUpDaily,
+  lostReason: deals.lostReason,
   valueCents: deals.valueCents,
   stageId: deals.stageId,
   stageName: pipelineStages.name,
@@ -160,6 +167,13 @@ function orderBy(f: z.output<typeof dealFilterInput>) {
       return [dir(deals.number)];
     case "title":
       return [dir(sql`lower(${deals.title})`), desc(deals.number)];
+    case "followup":
+      // Diário primeiro, depois pela data; sem follow up no fim.
+      return [
+        sql`${deals.followUpDaily} desc`,
+        sql`${deals.followUpOn} ${f.dir === "desc" ? sql`desc` : sql`asc`} nulls last`,
+        desc(deals.number),
+      ];
     default:
       return [dir(deals.createdAt), desc(deals.number)];
   }
@@ -231,6 +245,7 @@ export async function exportDealsCsv(db: Database, actor: ActorU, organizationId
       "Número",
       "Título",
       "Carro / interesse",
+      "Follow up",
       "Contato",
       "Telefone",
       "Funil",
@@ -241,6 +256,7 @@ export async function exportDealsCsv(db: Database, actor: ActorU, organizationId
       "Etiquetas",
       "Qualificação",
       "Motivo",
+      "Motivo da perda",
       "Anúncio",
       "Criada em",
       "Última atividade",
@@ -250,6 +266,7 @@ export async function exportDealsCsv(db: Database, actor: ActorU, organizationId
       String(r.number),
       r.title,
       r.interest ?? "",
+      r.followUpDaily ? "Diário" : r.followUpOn ? r.followUpOn.split("-").reverse().join("/") : "",
       r.contactName ?? "",
       r.contactPhone ?? "",
       r.pipelineName,
@@ -260,6 +277,7 @@ export async function exportDealsCsv(db: Database, actor: ActorU, organizationId
       (r.tagNames ?? []).join(", "),
       r.qualification ? QUAL_LABEL[r.qualification] : "",
       r.qualificationReason ?? "",
+      r.lostReason ?? "",
       r.adTitle ?? "",
       fmt(r.createdAt),
       fmt(r.lastActivityAt),
@@ -269,7 +287,7 @@ export async function exportDealsCsv(db: Database, actor: ActorU, organizationId
 }
 
 export const bulkActionInput = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("move"), stageId: uuid }),
+  z.object({ type: z.literal("move"), stageId: uuid, lostReason: z.string().max(200).optional() }),
   z.object({ type: z.literal("assign"), userId: z.union([uuid, z.null()]) }),
   z.object({ type: z.literal("tag"), name: z.string().trim().min(1, "Informe a etiqueta.").max(40) }),
   z.object({
@@ -335,7 +353,7 @@ export async function bulkDeals(
     try {
       switch (action.type) {
         case "move":
-          await moveDeal(db, actor, organizationId, id, action.stageId);
+          await moveDeal(db, actor, organizationId, id, action.stageId, action.lostReason);
           break;
         case "assign":
           await assignDeal(db, actor, organizationId, id, action.userId);

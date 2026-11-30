@@ -20,6 +20,7 @@ import { type Qualification, QualifyButtons, type QualifyMeta } from "@/componen
 import { Avatar, Badge, Button, cx, Field, Input, Notice, Select } from "@/components/ui";
 import { formatPhone } from "@/lib/format";
 import { subscribeLive } from "@/lib/live";
+import { FollowUpBadge, LostReasonDialog, LostReasonLine, LostReasonPicker, todaySP } from "./deal-extras";
 import { DealList } from "./deal-list";
 import { DealSchedule } from "./deal-schedule";
 
@@ -36,6 +37,9 @@ type Deal = {
   updatedAt: string;
   createdAt: string;
   interest: string | null;
+  followUpOn: string | null;
+  followUpDaily: boolean;
+  lostReason: string | null;
   qualification: Qualification;
   tagIds: string[];
 };
@@ -110,6 +114,9 @@ export function Board({
   const [q, setQ] = useState("");
   const [owner, setOwner] = useState("");
   const [tagId, setTagId] = useState(initialTagId);
+  const [followUp, setFollowUp] = useState("");
+  // Arrastou para uma etapa de perda: pergunta o motivo antes de mover.
+  const [askLost, setAskLost] = useState<{ dealId: string; stageId: string; title: string } | null>(null);
   const [open, setOpen] = useState<string | null>(initialOpen);
   const [view, setView] = useState(initialView);
   const [tick, setTick] = useState(0);
@@ -148,6 +155,7 @@ export function Board({
     if (q.trim()) p.set("q", q.trim());
     if (owner) p.set("responsavel", owner);
     if (tagId) p.set("etiqueta", tagId);
+    if (followUp) p.set("followup", followUp);
     try {
       const reqId = ++boardReq.current;
       const b = await api<BoardData>(`/api/crm/board?${p}`);
@@ -155,7 +163,7 @@ export function Board({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [pipelineId, q, owner, tagId]);
+  }, [pipelineId, q, owner, tagId, followUp]);
 
   useEffect(() => {
     const t = setTimeout(load, q ? 250 : 0);
@@ -188,7 +196,7 @@ export function Board({
     };
   }, [load]);
 
-  async function move(dealId: string, stageId: string) {
+  async function move(dealId: string, stageId: string, lostReason?: string | null) {
     const from = board.stages.find((s) => s.deals.some((d) => d.id === dealId));
     if (!from || from.id === stageId) return;
     // Otimista: move na tela e confirma no servidor.
@@ -217,7 +225,11 @@ export function Board({
       };
     });
     try {
-      await api(`/api/crm/negociacoes/${dealId}`, { action: "move", stageId });
+      await api(`/api/crm/negociacoes/${dealId}`, {
+        action: "move",
+        stageId,
+        ...(lostReason !== undefined ? { lostReason } : {}),
+      });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -330,6 +342,19 @@ export function Board({
               </option>
             ))}
           </Select>
+          <Select
+            aria-label="Follow up"
+            value={followUp}
+            onChange={(e) => setFollowUp(e.target.value)}
+            className={cx(
+              "h-9 w-auto shrink-0 text-[14px] md:w-48",
+              followUp && "bg-accent-soft text-accent",
+            )}
+          >
+            <option value="">Follow up: todos</option>
+            <option value="hoje">Follow up de hoje</option>
+            <option value="marcado">Com follow up</option>
+          </Select>
           {tags.length > 0 && (
             <Select
               aria-label="Etiqueta"
@@ -369,7 +394,8 @@ export function Board({
           q={q}
           owner={owner}
           tagId={tagId}
-          stages={board.stages.map((s) => ({ id: s.id, name: s.name }))}
+          followUp={followUp}
+          stages={board.stages.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))}
           sources={sources}
           tags={tags}
           people={people}
@@ -426,7 +452,11 @@ export function Board({
                   e.preventDefault();
                   setOver(null);
                   const id = dragging.current ?? e.dataTransfer.getData("text/plain");
-                  if (id) move(id, s.id);
+                  if (!id) return;
+                  const deal = board.stages.flatMap((x) => x.deals).find((x) => x.id === id);
+                  if (s.kind === "lost" && deal && deal.stageId !== s.id)
+                    setAskLost({ dealId: id, stageId: s.id, title: deal.title });
+                  else move(id, s.id);
                 }}
                 className={cx(
                   "flex w-[calc(100vw-3rem)] shrink-0 snap-start flex-col rounded-[var(--radius-card)] bg-fill/60 transition-colors md:max-h-[calc(100dvh-13rem)] md:w-[280px]",
@@ -474,6 +504,12 @@ export function Board({
                       {board.showValues && (d.valueCents ?? 0) > 0 && (
                         <p className="mt-1 text-[14px] font-semibold">{money(d.valueCents)}</p>
                       )}
+                      {(d.followUpDaily || d.followUpOn) && (
+                        <div className="mt-1.5">
+                          <FollowUpBadge on={d.followUpOn} daily={d.followUpDaily} />
+                        </div>
+                      )}
+                      {s.kind === "lost" && <LostReasonLine reason={d.lostReason} />}
                       {d.tagIds.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {d.tagIds.map((t) =>
@@ -535,6 +571,16 @@ export function Board({
         </>
       )}
 
+      {askLost && (
+        <LostReasonDialog
+          dealTitle={askLost.title}
+          onCancel={() => setAskLost(null)}
+          onConfirm={(reason) => {
+            move(askLost.dealId, askLost.stageId, reason);
+            setAskLost(null);
+          }}
+        />
+      )}
       {open && (
         <DealPanel
           id={open}
@@ -582,6 +628,10 @@ type DealDetail = {
   sourceId: string | null;
   description: string | null;
   interest: string | null;
+  followUpOn: string | null;
+  followUpDaily: boolean;
+  lostReason: string | null;
+  stage: { kind: "open" | "scheduled" | "won" | "lost" } | null;
   extra: Record<string, string> | null;
   createdAt: string;
   contact: { id: string; name: string | null; phone: string | null; email: string | null } | null;
@@ -619,7 +669,15 @@ function eventText(e: DealDetail["events"][number]) {
     case "imported":
       return `Importada (${d.stage})`;
     case "stage":
-      return `Mudou de ${d.from ?? "?"} para ${d.to}${d.via ? ` (${d.via === "IA" ? "pela IA" : `automático: ${d.via}`})` : ""}`;
+      return `Mudou de ${d.from ?? "?"} para ${d.to}${d.via ? ` (${d.via === "IA" ? "pela IA" : `automático: ${d.via}`})` : ""}${d.reason ? `. Motivo: ${d.reason}` : ""}`;
+    case "followup":
+      return d.mode === "daily"
+        ? "Follow up: diário"
+        : d.mode === "date" && typeof d.date === "string"
+          ? `Follow up para ${d.date.split("-").reverse().join("/")}`
+          : "Tirou o follow up";
+    case "lost_reason":
+      return d.to ? `Motivo da perda: ${d.to}` : "Tirou o motivo da perda";
     case "assigned":
       return d.name ? `Responsável: ${d.name}` : d.userId ? "Responsável alterado" : "Ficou sem responsável";
     case "value":
@@ -864,6 +922,27 @@ export function DealPanel({
                     )}
                   </Select>
                 </Field>
+                {d.stage?.kind === "lost" && (
+                  <div data-testid="painel-motivo-perda">
+                    <p className="mb-1.5 text-[13px] font-medium text-ink-2">
+                      Motivo da perda
+                      {d.lostReason && <span className="ml-1 text-danger">: {d.lostReason}</span>}
+                    </p>
+                    <LostReasonPicker
+                      key={d.lostReason ?? ""}
+                      compact
+                      value={d.lostReason}
+                      onPick={(r) => act({ action: "lost_reason", lostReason: r })}
+                    />
+                  </div>
+                )}
+                {d.stage?.kind !== "lost" && d.stage?.kind !== "won" && (
+                  <FollowUpEditor
+                    on={d.followUpOn}
+                    daily={d.followUpDaily}
+                    onSet={(body) => act({ action: "followup", ...body })}
+                  />
+                )}
                 <Field label="Responsável">
                   {canReassign ? (
                     <Select
@@ -1360,6 +1439,90 @@ function ImportDeals({ onClose, onDone }: { onClose: () => void; onDone: () => v
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Follow up da negociação: nenhum, um dia marcado (com atalhos) ou todo dia. Salva na hora. */
+function FollowUpEditor({
+  on,
+  daily,
+  onSet,
+}: {
+  on: string | null;
+  daily: boolean;
+  onSet: (b: { mode: "none" | "date" | "daily"; date?: string }) => Promise<boolean>;
+}) {
+  const current = daily ? "daily" : on ? "date" : "none";
+  const [mode, setMode] = useState<"none" | "date" | "daily">(current);
+  useEffect(() => setMode(current), [current]);
+  const quick: [string, number][] = [
+    ["Hoje", 0],
+    ["Amanhã", 1],
+    ["+3 dias", 3],
+    ["+7 dias", 7],
+  ];
+  return (
+    <div data-testid="painel-follow-up">
+      <div className="mb-1.5 flex items-center gap-2">
+        <span className="text-[13px] font-medium text-ink-2">Follow up</span>
+        <FollowUpBadge on={on} daily={daily} />
+      </div>
+      <div
+        className="flex rounded-full bg-fill p-0.5 text-[13px] font-medium"
+        role="tablist"
+        aria-label="Follow up"
+      >
+        {(
+          [
+            ["none", "Nenhum"],
+            ["date", "Dia marcado"],
+            ["daily", "Diário"],
+          ] as const
+        ).map(([m, label]) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={mode === m}
+            onClick={() => {
+              setMode(m);
+              if (m !== "date") onSet({ mode: m });
+            }}
+            className={cx(
+              "flex-1 rounded-full px-3 py-1.5",
+              mode === m ? "bg-surface shadow-sm" : "text-ink-2",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === "date" && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <Input
+            type="date"
+            aria-label="Dia do follow up"
+            value={on ?? ""}
+            min={todaySP(-30)}
+            onChange={(e) => e.target.value && onSet({ mode: "date", date: e.target.value })}
+            className="h-9 w-[10.5rem]"
+          />
+          {quick.map(([label, plus]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => onSet({ mode: "date", date: todaySP(plus) })}
+              className={cx(
+                "h-9 rounded-full px-3 text-[13px] font-medium",
+                on === todaySP(plus) ? "bg-accent text-white" : "bg-fill text-ink hover:bg-fill-strong",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

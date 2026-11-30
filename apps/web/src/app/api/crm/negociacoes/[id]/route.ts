@@ -5,6 +5,8 @@ import {
   getDeal,
   moveDeal,
   parseMoneyToCents,
+  setDealFollowUp,
+  setDealLostReason,
   setDealQualification,
   setDealTags,
   updateDeal,
@@ -34,6 +36,9 @@ type Body = {
   description?: string | null;
   qualification?: "qualified" | "disqualified" | null;
   reason?: string | null;
+  lostReason?: string | null;
+  mode?: "none" | "date" | "daily";
+  date?: string;
 };
 
 export const POST = withOrg<{ id: string }>(async (req, ctx, { id }) => {
@@ -42,7 +47,7 @@ export const POST = withOrg<{ id: string }>(async (req, ctx, { id }) => {
   const a = [db, ctx.actor, ctx.organizationId, id] as const;
   switch (b.action) {
     case "move":
-      await moveDeal(...a, String(b.stageId ?? ""));
+      await moveDeal(...a, String(b.stageId ?? ""), b.lostReason === undefined ? undefined : b.lostReason);
       break;
     case "assign":
       await assignDeal(...a, b.userId ?? null);
@@ -65,6 +70,12 @@ export const POST = withOrg<{ id: string }>(async (req, ctx, { id }) => {
         sourceId: b.sourceId === undefined ? undefined : b.sourceId || null,
         description: b.description,
       });
+      break;
+    case "followup":
+      await setDealFollowUp(...a, { mode: b.mode ?? "none", date: b.date } as never);
+      break;
+    case "lost_reason":
+      await setDealLostReason(...a, b.lostReason ?? null);
       break;
     case "qualify":
       await setDealQualification(...a, b.qualification ?? null, b.reason ?? null);

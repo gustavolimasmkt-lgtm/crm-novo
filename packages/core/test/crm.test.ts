@@ -27,7 +27,10 @@ import {
   parseBrDate,
   parseMoneyToCents,
   refreshConnection,
+  setDealFollowUp,
+  setDealLostReason,
   setDealTags,
+  todaySP,
   updateDeal,
   updatePipeline,
 } from "../src/index.js";
@@ -241,6 +244,56 @@ describe("funil e negociações", () => {
       tagId: (await getDeal(db, seller, org.id, id)).tags[0]?.id,
     });
     expect(board.stages[0]?.deals).toHaveLength(1);
+  });
+
+  it("follow up (dia ou diário) no card, filtro de hoje e motivo da perda", async () => {
+    const { org, admin, mk } = await setup();
+    const seller = await mk("v9@crm.com", "Vendedor Nove", "seller");
+    const a = await createDeal(db, admin, org.id, { phone: "48 99000-0101", title: "Ana" });
+    const b = await createDeal(db, admin, org.id, { phone: "48 99000-0102", title: "Beto" });
+    const c = await createDeal(db, admin, org.id, { phone: "48 99000-0103", title: "Caio" });
+    const today = todaySP();
+    const tomorrow = todaySP(new Date(Date.now() + 86_400_000));
+    await setDealFollowUp(db, admin, org.id, a, { mode: "daily" });
+    await setDealFollowUp(db, admin, org.id, b, { mode: "date", date: tomorrow });
+    await setDealFollowUp(db, admin, org.id, c, { mode: "date", date: "2026-01-02" }); // atrasado
+    await expect(setDealFollowUp(db, admin, org.id, a, { mode: "date", date: "ontem" })).rejects.toThrow();
+    // Vendedor não mexe em negociação que não enxerga.
+    await expect(setDealFollowUp(db, seller, org.id, a, { mode: "none" })).rejects.toThrow(/não encontrada/);
+
+    const card = async (id: string) =>
+      (await getBoard(db, admin, org.id)).stages.flatMap((s) => s.deals).find((d) => d.id === id);
+    expect(await card(a)).toMatchObject({ followUpDaily: true, followUpOn: null });
+    expect(await card(b)).toMatchObject({ followUpDaily: false, followUpOn: tomorrow });
+    const titles = async (followUp: string) =>
+      (await getBoard(db, admin, org.id, { followUp })).stages
+        .flatMap((s) => s.deals.map((d) => d.title))
+        .sort();
+    // Hoje = diário + dia marcado até hoje (atrasados entram); amanhã fica de fora.
+    expect(await titles("hoje")).toEqual(["Ana", "Caio"]);
+    expect(await titles("marcado")).toEqual(["Ana", "Beto", "Caio"]);
+    expect((await getDeal(db, admin, org.id, a)).events[0]).toMatchObject({
+      type: "followup",
+      data: { mode: "daily" },
+    });
+    await setDealFollowUp(db, admin, org.id, c, { mode: "date", date: today });
+    expect(await titles("hoje")).toEqual(["Ana", "Caio"]);
+
+    // Motivo da perda: só em etapa de perda; ganhar ou perder tira o follow up.
+    await expect(setDealLostReason(db, admin, org.id, a, "Achou caro")).rejects.toThrow(/negociação perdida/);
+    const board = await getBoard(db, admin, org.id);
+    const lost = board.stages.find((s) => s.kind === "lost");
+    const open = board.stages.find((s) => s.kind === "open");
+    await moveDeal(db, admin, org.id, a, lost?.id ?? "", "  Comprou em outra loja ");
+    expect(await card(a)).toMatchObject({ lostReason: "Comprou em outra loja", followUpDaily: false });
+    expect(await titles("hoje")).toEqual(["Caio"]);
+    await setDealLostReason(db, admin, org.id, a, "Achou caro");
+    const ev = (await getDeal(db, admin, org.id, a)).events;
+    expect(ev[0]).toMatchObject({ type: "lost_reason", data: { to: "Achou caro" } });
+    expect(ev.find((e) => e.type === "stage")?.data).toMatchObject({ reason: "Comprou em outra loja" });
+    // Reabrir apaga o motivo.
+    await moveDeal(db, admin, org.id, a, open?.id ?? "");
+    expect(await card(a)).toMatchObject({ lostReason: null });
   });
 
   it("configura etapas e funis com proteções", async () => {
