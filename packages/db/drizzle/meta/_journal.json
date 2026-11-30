@@ -155,6 +155,13 @@
       "when": 1796042093075,
       "tag": "0021_logo_empresa",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796081753100,
+      "tag": "0022_midia_expirada",
+      "breakpoints": true
     }
   ]
 }

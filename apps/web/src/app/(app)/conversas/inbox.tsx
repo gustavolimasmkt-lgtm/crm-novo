@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   Clock,
   FileText,
+  ImageOff,
   MapPin,
   MessageSquarePlus,
   Mic,
@@ -73,6 +74,7 @@ type Msg = {
   body: string | null;
   mediaMime: string | null;
   mediaName: string | null;
+  mediaGone?: boolean;
   status: "pending" | "sent" | "delivered" | "read" | "failed";
   error: string | null;
   sentAt: string;
@@ -864,8 +866,34 @@ function StatusIcon({ s }: { s: Msg["status"] }) {
   return <AlertCircle size={14} aria-label="Falhou" />;
 }
 
+/** Mídia que o WhatsApp não entrega mais (link expirou): aviso no lugar da imagem quebrada. */
+function MediaGone({ m, out }: { m: Msg; out: boolean }) {
+  const what =
+    m.type === "audio"
+      ? "Áudio"
+      : m.type === "video"
+        ? "Vídeo"
+        : m.type === "document"
+          ? "Documento"
+          : "Foto";
+  return (
+    <p
+      className={cx(
+        "flex items-center gap-2 rounded-xl px-3 py-2 text-[13px]",
+        out ? "bg-white/15" : "bg-fill text-ink-2",
+      )}
+      data-testid="midia-expirada"
+    >
+      <ImageOff size={16} className="shrink-0" />
+      {what} expirou no WhatsApp
+    </p>
+  );
+}
+
 function Media({ m, out }: { m: Msg; out: boolean }) {
   const src = `/api/mensagens/${m.id}/midia`;
+  const [broken, setBroken] = useState(false);
+  if (m.mediaGone || broken) return <MediaGone m={m} out={out} />;
   if (m.type === "image" || m.type === "sticker")
     return (
       <a href={src} target="_blank" rel="noreferrer" className="block">
@@ -874,6 +902,8 @@ function Media({ m, out }: { m: Msg; out: boolean }) {
           src={src}
           alt={m.body ?? "Imagem"}
           loading="lazy"
+          decoding="async"
+          onError={() => setBroken(true)}
           className={cx(
             "rounded-xl object-cover",
             m.type === "sticker" ? "h-32 w-32" : "max-h-72 w-full min-w-40",
@@ -882,8 +912,16 @@ function Media({ m, out }: { m: Msg; out: boolean }) {
       </a>
     );
   if (m.type === "video")
-    // biome-ignore lint/a11y/useMediaCaption: vídeo enviado pelo contato, sem legenda disponível
-    return <video src={src} controls preload="metadata" className="max-h-72 w-full rounded-xl" />;
+    return (
+      // biome-ignore lint/a11y/useMediaCaption: vídeo enviado pelo contato, sem legenda disponível
+      <video
+        src={src}
+        controls
+        preload="metadata"
+        onError={() => setBroken(true)}
+        className="max-h-72 w-full rounded-xl"
+      />
+    );
   if (m.type === "audio") return <AudioMessage m={m} src={src} out={out} />;
   if (m.type === "document")
     return (

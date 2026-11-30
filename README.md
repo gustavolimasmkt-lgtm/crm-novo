@@ -151,6 +151,7 @@ npx playwright test
 ## Velocidade das conversas
 
 - `prefetchRecentMedia` (timer de 15 s): baixa da Evolution fotos, áudios e figurinhas dos últimos 2 dias que ainda não estão em `message_media` (até 6 por rodada; desiste depois de 3 falhas). Abrir a conversa não depende mais da Evolution.
+- Mídia expirada: quando a Evolution responde 400/404/410 ao baixar (o link do WhatsApp expirou), grava `messages.media_gone_at` e não tenta mais; a conversa mostra "Foto expirou no WhatsApp". O pré-carregamento cobre os últimos 7 dias.
 - Navegador: conversas abertas ficam em cache (`threadCache`); reabrir mostra na hora e atualiza por trás. Passar o mouse ou tocar na conversa já começa a busca, e o clique aproveita.
 - A primeira lista vem pronta do servidor (sem buscar de novo ao abrir a tela). `GET /api/conversas/[id]` faz as consultas em paralelo.
 - Menu: ícone pulsa enquanto a tela clicada carrega (`useLinkStatus`). Não usar `loading.tsx` no grupo `(app)`: trava a troca de filtro por URL no Início.

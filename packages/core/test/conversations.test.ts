@@ -240,6 +240,28 @@ describe("recebimento", () => {
     expect(fake.calls.filter((x) => x.path.includes("getBase64")).length).toBe(before + 1);
   });
 
+  it("mídia expirada no WhatsApp: marca e não tenta baixar de novo", async () => {
+    const { org, admin, hook } = await setup();
+    await hook("messages.upsert", {
+      key: { id: "IMG9", remoteJid: "5548999990009@s.whatsapp.net", fromMe: false },
+      message: { imageMessage: { mimetype: "image/jpeg" } },
+      messageTimestamp: Math.floor(Date.now() / 1000),
+    });
+    const [c] = await listConversations(db, admin, org.id);
+    const [m] = await listMessages(db, admin, org.id, c?.id ?? "");
+    fake.mediaExpired = true;
+    try {
+      await expect(getMessageMedia(db, evo, admin, org.id, m?.id ?? "")).rejects.toThrow(/expirou/);
+      const calls = fake.calls.filter((x) => x.path.includes("getBase64")).length;
+      await expect(getMessageMedia(db, evo, admin, org.id, m?.id ?? "")).rejects.toThrow(/expirou/);
+      expect(await prefetchRecentMedia(db, evo)).toBe(0);
+      expect(fake.calls.filter((x) => x.path.includes("getBase64")).length).toBe(calls);
+      expect((await listMessages(db, admin, org.id, c?.id ?? ""))[0]?.mediaGone).toBe(true);
+    } finally {
+      fake.mediaExpired = false;
+    }
+  });
+
   it("baixa fotos recebidas em segundo plano, uma vez só", async () => {
     const { org, admin, hook } = await setup();
     await hook("messages.upsert", {

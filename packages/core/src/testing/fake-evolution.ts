@@ -26,6 +26,8 @@ export type FakeEvolution = {
   withoutWhatsapp: Set<string>;
   /** Faz o envio falhar com 500 enquanto true. */
   failSends: boolean;
+  /** Simula mídia expirada no WhatsApp (a Evolution responde 400). */
+  mediaExpired: boolean;
   incoming(
     name: string,
     msg: {
@@ -258,6 +260,8 @@ export async function startFakeEvolution(
     }
     name = m(/^\/chat\/getBase64FromMediaMessage\/(.+)$/);
     if (req.method === "POST" && name) {
+      if (api.mediaExpired)
+        return send(400, { message: ["Error: Failed to fetch stream from https://mmg.whatsapp.net/x.enc"] });
       return send(201, { base64: PNG_1PX, mimetype: "image/png", fileName: null });
     }
     send(404, { status: 404, path });
@@ -289,6 +293,7 @@ export async function startFakeEvolution(
     sent,
     withoutWhatsapp,
     failSends: false,
+    mediaExpired: false,
     async incoming(name, msg) {
       const id = msg.id ?? `IN${++seq}`;
       const message = msg.ad

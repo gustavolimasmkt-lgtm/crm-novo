@@ -387,6 +387,8 @@ export const messages = pgTable(
     body: text("body"),
     mediaMime: text("media_mime"),
     mediaName: text("media_name"),
+    /** O WhatsApp não entrega mais a mídia (link expirou): não tenta baixar de novo. */
+    mediaGoneAt: timestamp("media_gone_at", { withTimezone: true }),
     status: messageStatusEnum("status").notNull().default("sent"),
     error: text("error"),
     /** Quem do CRM enviou; nulo para recebidas e para enviadas direto do celular. */
@@ -838,7 +840,7 @@ export const notificationOutbox = pgTable(
 
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];
 
-export const schemaVersion = 22 as const;
+export const schemaVersion = 23 as const;
 export type Role = (typeof roleEnum.enumValues)[number];
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",

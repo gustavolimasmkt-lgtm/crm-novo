@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "media_gone_at" timestamp with time zone;

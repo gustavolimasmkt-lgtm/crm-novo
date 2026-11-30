@@ -159,6 +159,8 @@ export type MessageItem = {
   body: string | null;
   mediaMime: string | null;
   mediaName: string | null;
+  /** O WhatsApp não entrega mais a mídia (expirou). */
+  mediaGone: boolean;
   status: "pending" | "sent" | "delivered" | "read" | "failed";
   error: string | null;
   sentAt: Date;
@@ -214,6 +216,7 @@ export async function listMessages(
       body: messages.body,
       mediaMime: messages.mediaMime,
       mediaName: messages.mediaName,
+      mediaGone: sql<boolean>`${messages.mediaGoneAt} is not null`,
       status: messages.status,
       error: messages.error,
       sentAt: messages.sentAt,
@@ -559,11 +562,15 @@ export async function getMessageMedia(
   return loadMessageMedia(db, evo, msg);
 }
 
+const MEDIA_GONE = "Essa mídia expirou no WhatsApp e não dá mais para baixar.";
+
 /** Mídia da mensagem (sem checar permissão): usa o cache ou baixa da Evolution e guarda. */
 async function loadMessageMedia(db: Database, evo: EvolutionApi, msg: typeof messages.$inferSelect) {
   const cached = await db.query.messageMedia.findFirst({ where: eq(messageMedia.messageId, msg.id) });
   if (cached) return { mime: cached.mime, fileName: cached.fileName, data: cached.data };
   if (!msg.raw) throw new AppError("not_found", "Mídia não disponível.");
+  // Já sabemos que o WhatsApp não entrega mais: responde na hora, sem ir na Evolution.
+  if (msg.mediaGoneAt) throw new AppError("not_found", MEDIA_GONE);
   const connection = await db.query.whatsappConnections.findFirst({
     where: eq(whatsappConnections.id, msg.connectionId),
   });
@@ -572,7 +579,14 @@ async function loadMessageMedia(db: Database, evo: EvolutionApi, msg: typeof mes
   try {
     got = await evo.getMedia(connection.instanceName, msg.raw);
   } catch (e) {
-    console.error("[mídia]", (e as Error).message);
+    const err = (e as Error).message;
+    // 400/404/410: o link da mídia expirou no WhatsApp; nunca mais vai baixar. Marca e não tenta de novo.
+    const status = (e as { status?: number }).status;
+    if (status === 400 || status === 404 || status === 410) {
+      await db.update(messages).set({ mediaGoneAt: new Date() }).where(eq(messages.id, msg.id));
+      throw new AppError("not_found", MEDIA_GONE);
+    }
+    console.error("[mídia]", err);
     throw new AppError("integration", "Não foi possível baixar a mídia agora.");
   }
   const data = Buffer.from(got.base64, "base64");
@@ -589,7 +603,7 @@ async function loadMessageMedia(db: Database, evo: EvolutionApi, msg: typeof mes
 const prefetchFailures = new Map<string, number>();
 
 /**
- * Timer: baixa da Evolution, em segundo plano, fotos, áudios e figurinhas dos últimos 2 dias que
+ * Timer: baixa da Evolution, em segundo plano, fotos, áudios e figurinhas dos últimos 7 dias que
  * ainda não estão guardados. Assim a conversa abre com a mídia na hora (antes só baixava quando
  * alguém abria, e a Evolution às vezes leva segundos). Desiste de uma mídia depois de 3 falhas.
  */
@@ -603,7 +617,8 @@ export async function prefetchRecentMedia(db: Database, evo: EvolutionApi, limit
         inArray(messages.type, ["image", "audio", "sticker"]),
         isNotNull(messages.raw),
         isNull(messages.deletedAt),
-        gt(messages.createdAt, new Date(Date.now() - 2 * 86_400_000)),
+        isNull(messages.mediaGoneAt),
+        gt(messages.createdAt, new Date(Date.now() - 7 * 86_400_000)),
         sql`not exists (select 1 from message_media mm where mm.message_id = ${messages.id})`,
         failed.length ? notInArray(messages.id, failed) : undefined,
       ),
