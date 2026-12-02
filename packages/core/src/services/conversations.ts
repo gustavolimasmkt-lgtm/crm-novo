@@ -636,7 +636,7 @@ const transcribeFailures = new Map<string, number>();
  * os áudios novos aparecem com texto sem ninguém clicar. Pula os áudios de envio automático
  * (são sempre os mesmos) e desiste de um áudio depois de 3 falhas.
  */
-export async function transcribePendingAudio(db: Database, evo: EvolutionApi, stt: Transcriber, limit = 6) {
+export async function transcribePendingAudio(db: Database, evo: EvolutionApi, stt: Transcriber, limit = 3) {
   const failed = [...transcribeFailures].filter(([, n]) => n >= 3).map(([id]) => id);
   const rows = await db
     .select({ id: messages.id, organizationId: messages.organizationId })
@@ -661,9 +661,12 @@ export async function transcribePendingAudio(db: Database, evo: EvolutionApi, st
       transcribeFailures.delete(m.id);
       done++;
     } catch (e) {
-      console.error(`[transcrição] mensagem ${m.id}:`, (e as Error)?.message ?? e);
+      const msg = (e as Error)?.message ?? String(e);
+      // Limite de pedidos por minuto do serviço (429): não é falha do áudio; para e tenta na próxima rodada.
+      if (/\(429\)/.test(msg)) break;
+      console.error(`[transcrição] mensagem ${m.id}:`, msg);
       // Áudio grande demais não vai passar nunca: não tenta de novo.
-      const big = /grande demais/i.test((e as Error)?.message ?? "");
+      const big = /grande demais/i.test(msg);
       transcribeFailures.set(m.id, big ? 3 : (transcribeFailures.get(m.id) ?? 0) + 1);
       if (transcribeFailures.size > 2000)
         transcribeFailures.delete(transcribeFailures.keys().next().value ?? "");

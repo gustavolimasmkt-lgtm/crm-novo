@@ -9,7 +9,8 @@
  * - follow-up: a IA retoma clientes que pararam de responder (a cada 20 s, respeitando o anti-bloqueio);
  * - envia as respostas agendadas do agente de IA (a cada 3 s);
  * - baixa em segundo plano fotos, áudios e figurinhas recebidos (a cada 15 s);
- * - transcreve os áudios sem texto, novos e antigos, se houver TRANSCRIBE_API_KEY (a cada 10 s).
+ * - transcreve os áudios sem texto, novos e antigos, se houver TRANSCRIBE_API_KEY (3 a cada 10 s,
+ *   dentro do limite de 20 por minuto do plano grátis da Groq).
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || !process.env.DATABASE_URL) return;
