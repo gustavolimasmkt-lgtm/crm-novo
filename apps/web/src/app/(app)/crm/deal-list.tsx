@@ -46,7 +46,6 @@ type Filters = {
   etapa: string;
   status: string;
   fonte: string;
-  qualificacao: string;
   anuncio: boolean;
   de: string;
   ate: string;
@@ -58,7 +57,6 @@ const EMPTY: Filters = {
   etapa: "",
   status: "",
   fonte: "",
-  qualificacao: "",
   anuncio: false,
   de: "",
   ate: "",
@@ -73,6 +71,7 @@ export function DealList({
   owner,
   tagId,
   followUp = "",
+  qualification = "",
   stages,
   sources,
   tags,
@@ -89,6 +88,7 @@ export function DealList({
   owner: string;
   tagId: string;
   followUp?: string;
+  qualification?: string;
   stages: StageOpt[];
   sources: Opt[];
   tags: Opt[];
@@ -115,21 +115,12 @@ export function DealList({
     if (owner) p.set("responsavel", owner);
     if (tagId) p.set("etiqueta", tagId);
     if (followUp) p.set("followup", followUp);
-    for (const k of [
-      "etapa",
-      "status",
-      "fonte",
-      "qualificacao",
-      "de",
-      "ate",
-      "parada",
-      "ordem",
-      "dir",
-    ] as const)
+    if (qualification) p.set("qualificacao", qualification);
+    for (const k of ["etapa", "status", "fonte", "de", "ate", "parada", "ordem", "dir"] as const)
       if (f[k]) p.set(k, String(f[k]));
     if (f.anuncio) p.set("anuncio", "1");
     return p.toString();
-  }, [pipelineId, q, owner, tagId, followUp, f]);
+  }, [pipelineId, q, owner, tagId, followUp, qualification, f]);
 
   // Filtro mudou: volta para a página 1 e limpa a seleção.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reage só à troca do filtro
@@ -255,17 +246,6 @@ export function DealList({
           <option value="open">Só abertas</option>
           <option value="won">Ganhas</option>
           <option value="lost">Perdidas</option>
-        </Select>
-        <Select
-          aria-label="Qualificação"
-          value={f.qualificacao}
-          onChange={(e) => set("qualificacao", e.target.value)}
-          className="h-9 w-full sm:w-52"
-        >
-          <option value="">Qualquer qualificação</option>
-          <option value="qualified">Qualificados</option>
-          <option value="disqualified">Desqualificados</option>
-          <option value="none">Sem marcação</option>
         </Select>
         <Select
           aria-label="Fonte"

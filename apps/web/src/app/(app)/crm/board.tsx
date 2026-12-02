@@ -118,6 +118,7 @@ export function Board({
   const [owner, setOwner] = useState("");
   const [tagId, setTagId] = useState(initialTagId);
   const [followUp, setFollowUp] = useState("");
+  const [qualification, setQualification] = useState("");
   // Seleção em massa no quadro: toca nas fichas (ou marca a coluna) e aplica uma ação.
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -211,6 +212,7 @@ export function Board({
     if (owner) p.set("responsavel", owner);
     if (tagId) p.set("etiqueta", tagId);
     if (followUp) p.set("followup", followUp);
+    if (qualification) p.set("qualificacao", qualification);
     try {
       const reqId = ++boardReq.current;
       const b = await api<BoardData>(`/api/crm/board?${p}`);
@@ -218,7 +220,7 @@ export function Board({
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [pipelineId, q, owner, tagId, followUp]);
+  }, [pipelineId, q, owner, tagId, followUp, qualification]);
 
   useEffect(() => {
     const t = setTimeout(load, q ? 250 : 0);
@@ -432,6 +434,20 @@ export function Board({
             <option value="hoje">Follow up de hoje</option>
             <option value="marcado">Com follow up</option>
           </Select>
+          <Select
+            aria-label="Qualificação"
+            value={qualification}
+            onChange={(e) => setQualification(e.target.value)}
+            className={cx(
+              "h-9 w-auto shrink-0 text-[14px] md:w-48",
+              qualification && "bg-accent-soft text-accent",
+            )}
+          >
+            <option value="">Qualificação: todas</option>
+            <option value="qualified">Qualificados</option>
+            <option value="disqualified">Desqualificados</option>
+            <option value="none">Sem classificação</option>
+          </Select>
           {tags.length > 0 && (
             <Select
               aria-label="Etiqueta"
@@ -497,6 +513,7 @@ export function Board({
           owner={owner}
           tagId={tagId}
           followUp={followUp}
+          qualification={qualification}
           stages={board.stages.map((s) => ({ id: s.id, name: s.name, kind: s.kind }))}
           sources={sources}
           tags={tags}

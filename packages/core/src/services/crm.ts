@@ -449,6 +449,8 @@ export async function getBoard(
     tagId?: string;
     /** hoje = diário ou dia marcado até hoje (atrasados entram); marcado = qualquer follow up. */
     followUp?: string;
+    /** qualified, disqualified ou none (sem classificação). */
+    qualification?: string;
   } = {},
 ) {
   const all = await listPipelines(db, organizationId);
@@ -477,6 +479,9 @@ export async function getBoard(
     );
   const fu = followUpCondition(opts.followUp);
   if (fu) conds.push(fu);
+  if (opts.qualification === "none") conds.push(isNull(deals.qualification));
+  else if (opts.qualification === "qualified" || opts.qualification === "disqualified")
+    conds.push(eq(deals.qualification, opts.qualification));
   const rows = await db
     .select({
       id: deals.id,
