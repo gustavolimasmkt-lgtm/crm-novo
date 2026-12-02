@@ -661,6 +661,8 @@ export async function transcribePendingAudio(db: Database, evo: EvolutionApi, st
         eq(messages.type, "audio"),
         isNull(messages.transcript),
         isNull(messages.deletedAt),
+        // Áudio que expirou no WhatsApp não tem como transcrever.
+        isNull(messages.mediaGoneAt),
         isNull(messages.automation),
         eq(messages.internal, false),
         sql`(${messages.raw} is not null or exists (select 1 from message_media mm where mm.message_id = ${messages.id}))`,

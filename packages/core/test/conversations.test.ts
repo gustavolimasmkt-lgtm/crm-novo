@@ -16,6 +16,7 @@ import {
   normalizePhoneInput,
   parseMessage,
   prefetchRecentMedia,
+  transcribePendingAudio,
   processPendingEvents,
   refreshConnection,
   retryMessage,
@@ -249,9 +250,29 @@ describe("recebimento", () => {
     });
     const [c] = await listConversations(db, admin, org.id);
     const [m] = await listMessages(db, admin, org.id, c?.id ?? "");
+    await hook("messages.upsert", {
+      key: { id: "AUD9", remoteJid: "5548999990009@s.whatsapp.net", fromMe: false },
+      message: { audioMessage: { mimetype: "audio/ogg; codecs=opus", seconds: 4, ptt: true } },
+      messageTimestamp: Math.floor(Date.now() / 1000),
+    });
+    const audio = (await listMessages(db, admin, org.id, c?.id ?? "")).find((x) => x.type === "audio");
+    let heard = 0;
+    const stt = {
+      transcribe: async () => {
+        heard++;
+        return "texto";
+      },
+    };
     fake.mediaExpired = true;
     try {
       await expect(getMessageMedia(db, evo, admin, org.id, m?.id ?? "")).rejects.toThrow(/expirou/);
+      // Áudio expirado: a transcrição automática marca e depois não tenta mais.
+      await transcribePendingAudio(db, evo, stt);
+      await transcribePendingAudio(db, evo, stt);
+      expect(heard).toBe(0);
+      expect(
+        (await listMessages(db, admin, org.id, c?.id ?? "")).find((x) => x.id === audio?.id)?.mediaGone,
+      ).toBe(true);
       const calls = fake.calls.filter((x) => x.path.includes("getBase64")).length;
       await expect(getMessageMedia(db, evo, admin, org.id, m?.id ?? "")).rejects.toThrow(/expirou/);
       expect(await prefetchRecentMedia(db, evo)).toBe(0);
