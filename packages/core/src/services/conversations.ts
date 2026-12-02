@@ -643,6 +643,53 @@ export async function prefetchRecentMedia(db: Database, evo: EvolutionApi, limit
   return saved;
 }
 
+const transcribeFailures = new Map<string, number>();
+
+/**
+ * Timer: transcreve em segundo plano os áudios (recebidos e enviados pela equipe) que ainda não têm
+ * texto, dos mais novos para os mais antigos. Assim o histórico antigo também ganha transcrição e
+ * os áudios novos aparecem com texto sem ninguém clicar. Pula os áudios de envio automático
+ * (são sempre os mesmos) e desiste de um áudio depois de 3 falhas.
+ */
+export async function transcribePendingAudio(db: Database, evo: EvolutionApi, stt: Transcriber, limit = 3) {
+  const failed = [...transcribeFailures].filter(([, n]) => n >= 3).map(([id]) => id);
+  const rows = await db
+    .select({ id: messages.id, organizationId: messages.organizationId })
+    .from(messages)
+    .where(
+      and(
+        eq(messages.type, "audio"),
+        isNull(messages.transcript),
+        isNull(messages.deletedAt),
+        isNull(messages.automation),
+        eq(messages.internal, false),
+        sql`(${messages.raw} is not null or exists (select 1 from message_media mm where mm.message_id = ${messages.id}))`,
+        failed.length ? notInArray(messages.id, failed) : undefined,
+      ),
+    )
+    .orderBy(desc(messages.sentAt))
+    .limit(limit);
+  let done = 0;
+  for (const m of rows) {
+    try {
+      await transcribeMessage(db, evo, stt, m.organizationId, m.id);
+      transcribeFailures.delete(m.id);
+      done++;
+    } catch (e) {
+      const msg = (e as Error)?.message ?? String(e);
+      // Limite de pedidos por minuto do serviço (429): não é falha do áudio; para e tenta na próxima rodada.
+      if (/\(429\)/.test(msg)) break;
+      console.error(`[transcrição] mensagem ${m.id}:`, msg);
+      // Áudio grande demais não vai passar nunca: não tenta de novo.
+      const big = /grande demais/i.test(msg);
+      transcribeFailures.set(m.id, big ? 3 : (transcribeFailures.get(m.id) ?? 0) + 1);
+      if (transcribeFailures.size > 2000)
+        transcribeFailures.delete(transcribeFailures.keys().next().value ?? "");
+    }
+  }
+  return done;
+}
+
 export const startInput = z.object({
   connectionId: z.string().uuid("Escolha a conexão."),
   phone: z.string().min(8, "Digite o número com DDD."),

@@ -8,7 +8,9 @@
  * - lembra os clientes das visitas, avisa tarefas, envia mensagens agendadas, campanhas e fluxos (a cada 20 s);
  * - follow-up: a IA retoma clientes que pararam de responder (a cada 20 s, respeitando o anti-bloqueio);
  * - envia as respostas agendadas do agente de IA (a cada 3 s);
- * - baixa em segundo plano fotos, áudios e figurinhas recebidos (a cada 15 s).
+ * - baixa em segundo plano fotos, áudios e figurinhas recebidos (a cada 15 s);
+ * - transcreve os áudios sem texto, novos e antigos, se houver TRANSCRIBE_API_KEY (3 a cada 10 s,
+ *   dentro do limite de 20 por minuto do plano grátis da Groq).
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || !process.env.DATABASE_URL) return;
@@ -68,6 +70,29 @@ export async function register() {
         prefetching = false;
       }
     }, 15_000).unref?.();
+    // Áudios sem texto (novos e histórico): transcreve em segundo plano, dos mais novos aos antigos.
+    if (process.env.TRANSCRIBE_API_KEY) {
+      const stt = core.createTranscriber({
+        apiKey: process.env.TRANSCRIBE_API_KEY,
+        baseUrl: process.env.TRANSCRIBE_BASE_URL || undefined,
+        model: process.env.TRANSCRIBE_MODEL || undefined,
+      });
+      let transcribing = false;
+      setInterval(async () => {
+        if (transcribing) return;
+        transcribing = true;
+        try {
+          const n = await core.transcribePendingAudio(getDb(), evo, stt);
+          if (n) console.log(`[transcrição] ${n} áudio(s) transcrito(s)`);
+        } catch (e) {
+          console.error("[transcrição]", e);
+        } finally {
+          transcribing = false;
+        }
+      }, 10_000).unref?.();
+    } else {
+      console.warn("[transcrição] desligada: falta TRANSCRIBE_API_KEY");
+    }
     let sending = false;
     setInterval(async () => {
       if (sending) return;
