@@ -1,13 +1,20 @@
 import { timingSafeEqual } from "node:crypto";
 import {
+  aiAgents,
+  appointments,
   auditLog,
+  campaigns,
+  conversations,
   type Database,
+  deals,
   evolutionLeftovers,
+  messages,
+  notificationOutbox,
   organizations,
   webhookEvents,
   whatsappConnections,
 } from "@crm/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { newToken, sha256 } from "../auth/crypto.js";
 import { type Actor, can } from "../auth/permissions.js";
@@ -204,7 +211,13 @@ export async function refreshConnection(
       })
       .where(eq(whatsappConnections.id, c.id))
       .returning();
-    if (c.status !== "open") await audit(db, organizationId, null, "connection.opened", c.id);
+    if (c.status !== "open") {
+      await audit(db, organizationId, null, "connection.opened", c.id);
+      // Mesmo número reconectado numa conexão nova: traz as conversas da antiga.
+      await absorbSamePhoneConnections(db, organizationId, c.id).catch((e) =>
+        console.error("[conexão] absorver conexão antiga:", (e as Error)?.message),
+      );
+    }
     return view(u ?? c);
   }
 
@@ -468,4 +481,81 @@ export async function updateOrganizationLimits(
     entityId: organizationId,
     data: limits,
   });
+}
+
+/**
+ * Quando o mesmo número é conectado de novo numa conexão nova, as conversas antigas
+ * ficam presas na conexão velha (não dá para responder e o cliente vira conversa duplicada).
+ * Aqui tudo que era da(s) conexão(ões) antiga(s) do mesmo número passa para a nova.
+ * Se o contato já tem conversa na nova, as mensagens dela vão para a antiga (que tem o histórico)
+ * e a nova é apagada. A conexão antiga fica sem nada e desativada.
+ */
+export async function absorbSamePhoneConnections(db: Database, organizationId: string, toId: string) {
+  const to = await getOwned(db, organizationId, toId);
+  if (!to.phone) return { moved: 0, merged: 0 };
+  const olds = await db.query.whatsappConnections.findMany({
+    where: and(
+      eq(whatsappConnections.organizationId, organizationId),
+      eq(whatsappConnections.phone, to.phone),
+      ne(whatsappConnections.id, toId),
+    ),
+  });
+  let moved = 0;
+  let merged = 0;
+  for (const old of olds) {
+    await db.transaction(async (tx) => {
+      // Mensagens que a conexão nova recebeu de novo (sincronização) e já existiam na antiga.
+      await tx.execute(sql`
+        delete from ${messages} n using ${messages} o
+        where n.connection_id = ${toId}::uuid and o.connection_id = ${old.id}::uuid
+          and n.external_id is not null and n.external_id = o.external_id`);
+      // Contato com conversa nas duas: junta na antiga e apaga a nova.
+      const list = (await tx.execute(sql`
+        select o.id as old_id, n.id as new_id from ${conversations} o
+        join ${conversations} n on n.contact_id = o.contact_id and n.connection_id = ${toId}::uuid
+        where o.connection_id = ${old.id}::uuid`)) as unknown as { old_id: string; new_id: string }[];
+      for (const p of list) {
+        await tx.execute(
+          sql`update ${messages} set conversation_id = ${p.old_id}::uuid where conversation_id = ${p.new_id}::uuid`,
+        );
+        await tx.execute(sql`
+          update ${conversations} o set
+            unread_count = o.unread_count + n.unread_count,
+            status = case when n.last_message_at > coalesce(o.last_message_at, 'epoch') then n.status else o.status end,
+            last_message_at = greatest(o.last_message_at, n.last_message_at),
+            last_message_preview = case when n.last_message_at > coalesce(o.last_message_at, 'epoch') then n.last_message_preview else o.last_message_preview end,
+            last_message_from_me = case when n.last_message_at > coalesce(o.last_message_at, 'epoch') then n.last_message_from_me else o.last_message_from_me end
+          from ${conversations} n where o.id = ${p.old_id}::uuid and n.id = ${p.new_id}::uuid`);
+        await tx.delete(conversations).where(eq(conversations.id, p.new_id));
+        merged++;
+      }
+      const r = await tx
+        .update(conversations)
+        .set({ connectionId: toId })
+        .where(eq(conversations.connectionId, old.id))
+        .returning({ id: conversations.id });
+      moved += r.length;
+      await tx.update(messages).set({ connectionId: toId }).where(eq(messages.connectionId, old.id));
+      await tx.update(deals).set({ connectionId: toId }).where(eq(deals.connectionId, old.id));
+      await tx.update(aiAgents).set({ connectionId: toId }).where(eq(aiAgents.connectionId, old.id));
+      await tx.update(appointments).set({ connectionId: toId }).where(eq(appointments.connectionId, old.id));
+      await tx.update(campaigns).set({ connectionId: toId }).where(eq(campaigns.connectionId, old.id));
+      await tx
+        .update(notificationOutbox)
+        .set({ connectionId: toId })
+        .where(eq(notificationOutbox.connectionId, old.id));
+      await tx
+        .update(whatsappConnections)
+        .set({ active: false, updatedAt: new Date() })
+        .where(eq(whatsappConnections.id, old.id));
+    });
+    await audit(db, organizationId, null, "connection.absorbed", toId, { from: old.id, moved, merged });
+  }
+  return { moved, merged };
+}
+
+/** Versão chamada pela tela/API: só quem gerencia conexões. */
+export async function absorbConnection(db: Database, actor: Actor, organizationId: string, toId: string) {
+  requireManage(actor);
+  return absorbSamePhoneConnections(db, organizationId, toId);
 }
