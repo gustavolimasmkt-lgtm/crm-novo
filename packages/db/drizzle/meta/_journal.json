@@ -162,6 +162,13 @@
       "when": 1796081753100,
       "tag": "0022_midia_expirada",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796636105121,
+      "tag": "0023_instancia_pendente",
+      "breakpoints": true
     }
   ]
 }

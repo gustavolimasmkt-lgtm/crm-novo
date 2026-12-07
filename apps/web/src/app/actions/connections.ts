@@ -9,6 +9,7 @@ import {
 } from "@crm/core";
 import { getDb } from "@crm/db";
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { getEvolution } from "@/lib/evolution";
 import { type FormState, str, toFormError } from "@/lib/form";
 import { appUrl, requireMaster, requirePermission } from "@/lib/session";
@@ -35,11 +36,13 @@ export async function connectionCommandAction(_: FormState, fd: FormData): Promi
   const ctx = await requirePermission("connections.manage");
   const id = str(fd, "id");
   const cmd = str(fd, "cmd");
+  let leftover = false;
   try {
     if (cmd === "disconnect")
       await disconnectConnection(getDb(), getEvolution(), ctx.actor, ctx.organization.id, id);
     else if (cmd === "delete")
-      await deleteConnection(getDb(), getEvolution(), ctx.actor, ctx.organization.id, id);
+      leftover = (await deleteConnection(getDb(), getEvolution(), ctx.actor, ctx.organization.id, id))
+        .pendingInEvolution;
     else if (cmd === "activate" || cmd === "deactivate")
       await setConnectionActive(getDb(), ctx.actor, ctx.organization.id, id, cmd === "activate");
     else return { error: "Ação desconhecida." };
@@ -47,6 +50,8 @@ export async function connectionCommandAction(_: FormState, fd: FormData): Promi
     return toFormError(e);
   }
   revalidatePath("/conexoes");
+  // A linha da conexão some da tela; o aviso vai pela URL para aparecer no topo.
+  if (leftover) redirect("/conexoes?aviso=instancia-pendente");
   return { ok: true };
 }
 

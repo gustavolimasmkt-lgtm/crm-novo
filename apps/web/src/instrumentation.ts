@@ -8,6 +8,7 @@
  * - lembra os clientes das visitas, avisa tarefas, envia mensagens agendadas, campanhas e fluxos (a cada 20 s);
  * - follow-up: a IA retoma clientes que pararam de responder (a cada 20 s, respeitando o anti-bloqueio);
  * - envia as respostas agendadas do agente de IA (a cada 3 s);
+ * - apaga na Evolution as instâncias de conexões excluídas que ela recusou na hora (a cada 5 min);
  * - baixa em segundo plano fotos, áudios e figurinhas recebidos (a cada 15 s);
  * - transcreve os áudios sem texto, novos e antigos, se houver TRANSCRIBE_API_KEY (3 a cada 10 s,
  *   dentro do limite de 20 por minuto do plano grátis da Groq).
@@ -57,6 +58,20 @@ export async function register() {
   const { EVOLUTION_API_URL: evoUrl, EVOLUTION_API_KEY: evoKey } = process.env;
   if (evoUrl && evoKey) {
     const evo = core.createEvolutionClient({ baseUrl: evoUrl, apiKey: evoKey });
+    // Conexões excluídas cuja instância a Evolution recusou apagar (WhatsApp travado): tenta de novo.
+    let cleaning = false;
+    setInterval(async () => {
+      if (cleaning) return;
+      cleaning = true;
+      try {
+        const r = await core.cleanupEvolutionLeftovers(getDb(), evo);
+        if (r.removed) console.log(`[evolution] ${r.removed} instância(s) pendente(s) apagada(s)`);
+      } catch (e) {
+        console.error("[evolution] limpeza", e);
+      } finally {
+        cleaning = false;
+      }
+    }, 300_000).unref?.();
     // Fotos, áudios e figurinhas recebidos: baixa em segundo plano para a conversa abrir na hora.
     let prefetching = false;
     setInterval(async () => {

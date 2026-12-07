@@ -210,6 +210,17 @@ export const loginAttempts = pgTable(
 export const connectionStatusEnum = pgEnum("connection_status", ["pending", "connecting", "open", "close"]);
 
 /**
+ * Instâncias que a Evolution não deixou apagar quando a conexão foi excluída (ex.: WhatsApp travado
+ * reconectando). A conexão some do CRM na hora e o servidor tenta apagar a instância de novo depois.
+ */
+export const evolutionLeftovers = pgTable("evolution_leftovers", {
+  instanceName: text("instance_name").primaryKey(),
+  attempts: integer("attempts").notNull().default(0),
+  lastError: text("last_error"),
+  createdAt: createdAt(),
+});
+
+/**
  * Conexão de WhatsApp de uma empresa, via Evolution API (QR code).
  * O CRM só opera instâncias registradas aqui (instance_name com prefixo próprio): a Evolution
  * pode atender outros sistemas e as instâncias deles nunca são tocadas.
@@ -840,7 +851,7 @@ export const notificationOutbox = pgTable(
 
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];
 
-export const schemaVersion = 23 as const;
+export const schemaVersion = 24 as const;
 export type Role = (typeof roleEnum.enumValues)[number];
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",

@@ -78,3 +78,46 @@ test("conexão de WhatsApp: cria, lê QR, conecta, respeita limite, desconecta e
   const state = (await (await fetch(`${FAKE}/__test/state`)).json()) as Record<string, { state: string }>;
   expect(state.GREENCAR?.state).toBe("open");
 });
+
+test("excluir conexão com o WhatsApp travado: some do CRM e avisa", async ({ page }, testInfo) => {
+  const tag = `${run}-trava-${testInfo.project.name}`;
+  const adminEmail = `adm-trava-${tag}@teste.com`;
+  await loginOk(page, MASTER.email, MASTER.password);
+  await page.goto("/master");
+  await page.getByLabel("Nome da empresa").fill(`Trava ${tag}`);
+  await page.getByLabel("Nome do administrador").fill("Admin Trava");
+  await page.getByLabel("E-mail do administrador").fill(adminEmail);
+  await page.getByRole("button", { name: "Criar empresa" }).click();
+  const link = (await page.locator("code").first().textContent()) ?? "";
+  await page.getByRole("button", { name: "Sair" }).first().click();
+  await page.waitForURL(/\/login/);
+  await page.goto(new URL(link).pathname);
+  await page.getByLabel("Crie uma senha").fill("Admin12345");
+  await page.getByRole("button", { name: "Aceitar e entrar" }).click();
+  await openFromMenu(page, "Conexões");
+
+  await page.getByLabel("Nome da conexão").fill("Travada");
+  await page.getByRole("button", { name: "Criar e mostrar QR code" }).click();
+  const dialog = page.getByRole("dialog", { name: "Conectar Travada" });
+  await expect(dialog).toBeVisible();
+  const stuck = (await (await fetch(`${FAKE}/__test/stuck-latest`, { method: "POST" })).json()) as {
+    instance: string;
+  };
+  await dialog.getByRole("button", { name: "Fechar" }).first().click();
+
+  const row = page.getByTestId("connection-row");
+  await row.getByRole("button", { name: "Excluir" }).click();
+  await row.getByRole("button", { name: "Confirmar exclusão" }).click();
+  await expect(page.getByText("Conexão excluída do CRM.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Nenhum WhatsApp conectado")).toBeVisible();
+  await page.screenshot({
+    path: `test-results/conexoes-${testInfo.project.name}-travada.png`,
+    fullPage: true,
+  });
+
+  // A instância ficou na Evolution (vai para a fila de limpeza); a de outro sistema segue intacta.
+  const state = (await (await fetch(`${FAKE}/__test/state`)).json()) as Record<string, { state: string }>;
+  expect(state[stuck.instance]).toBeTruthy();
+  expect(state.GREENCAR?.state).toBe("open");
+  await fetch(`${FAKE}/__test/unstick/${stuck.instance}`, { method: "POST" });
+});

@@ -1,5 +1,12 @@
 import { timingSafeEqual } from "node:crypto";
-import { auditLog, type Database, organizations, webhookEvents, whatsappConnections } from "@crm/db";
+import {
+  auditLog,
+  type Database,
+  evolutionLeftovers,
+  organizations,
+  webhookEvents,
+  whatsappConnections,
+} from "@crm/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { newToken, sha256 } from "../auth/crypto.js";
@@ -254,23 +261,78 @@ export async function disconnectConnection(
   await audit(db, organizationId, actor.userId, "connection.disconnected", c.id);
 }
 
+/**
+ * Exclui a conexão. Se a Evolution recusar apagar a instância (a v2 falha com "Connection Closed"
+ * quando o WhatsApp está travado reconectando), a conexão sai do CRM mesmo assim e a instância
+ * fica na fila de limpeza: o servidor tenta apagar de novo de tempos em tempos.
+ */
 export async function deleteConnection(
   db: Database,
   evo: EvolutionApi,
   actor: ActorU,
   organizationId: string,
   id: string,
-) {
+): Promise<{ pendingInEvolution: boolean }> {
   requireManage(actor);
   const c = await getOwned(db, organizationId, id);
+  await evo.logout(c.instanceName).catch(() => {});
+  let lastError: string | null = null;
   try {
-    await evo.logout(c.instanceName).catch(() => {});
     await evo.deleteInstance(c.instanceName);
   } catch (e) {
-    throw integrationError(e, "excluir a conexão");
+    lastError = (e as Error)?.message ?? String(e);
+    console.error(`[evolution] excluir a conexão (vai tentar de novo depois): ${lastError}`);
   }
-  await db.delete(whatsappConnections).where(eq(whatsappConnections.id, c.id));
-  await audit(db, organizationId, actor.userId, "connection.deleted", c.id, { name: c.name });
+  const pendingInEvolution = lastError !== null;
+  await db.transaction(async (tx) => {
+    if (pendingInEvolution)
+      await tx
+        .insert(evolutionLeftovers)
+        .values({ instanceName: c.instanceName, lastError })
+        .onConflictDoNothing();
+    await tx.delete(whatsappConnections).where(eq(whatsappConnections.id, c.id));
+  });
+  await audit(db, organizationId, actor.userId, "connection.deleted", c.id, {
+    name: c.name,
+    ...(pendingInEvolution ? { pendingInEvolution: true } : {}),
+  });
+  return { pendingInEvolution };
+}
+
+/**
+ * Tenta apagar de novo as instâncias que a Evolution recusou ao excluir a conexão.
+ * Some da fila quando apagar (ou se a instância já não existir mais).
+ */
+export async function cleanupEvolutionLeftovers(db: Database, evo: EvolutionApi, limit = 10) {
+  const rows = await db
+    .select()
+    .from(evolutionLeftovers)
+    .orderBy(asc(evolutionLeftovers.attempts), asc(evolutionLeftovers.createdAt))
+    .limit(limit);
+  let removed = 0;
+  for (const r of rows) {
+    // Nunca apaga instância que voltou a ser usada por uma conexão do CRM.
+    const [inUse] = await db
+      .select({ id: whatsappConnections.id })
+      .from(whatsappConnections)
+      .where(eq(whatsappConnections.instanceName, r.instanceName));
+    if (inUse) {
+      await db.delete(evolutionLeftovers).where(eq(evolutionLeftovers.instanceName, r.instanceName));
+      continue;
+    }
+    try {
+      await evo.logout(r.instanceName).catch(() => {});
+      await evo.deleteInstance(r.instanceName);
+      await db.delete(evolutionLeftovers).where(eq(evolutionLeftovers.instanceName, r.instanceName));
+      removed++;
+    } catch (e) {
+      await db
+        .update(evolutionLeftovers)
+        .set({ attempts: sql`${evolutionLeftovers.attempts} + 1`, lastError: (e as Error)?.message ?? null })
+        .where(eq(evolutionLeftovers.instanceName, r.instanceName));
+    }
+  }
+  return { removed, pending: rows.length - removed };
 }
 
 export async function setConnectionActive(

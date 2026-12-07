@@ -28,6 +28,10 @@ export type FakeEvolution = {
   failSends: boolean;
   /** Simula mídia expirada no WhatsApp (a Evolution responde 400). */
   mediaExpired: boolean;
+  /** Simula a v2 recusando apagar instância travada reconectando (400 "[object Object]"). */
+  deleteFails: boolean;
+  /** Instâncias travadas "reconectando": a Evolution recusa apagar só estas. */
+  stuck: Set<string>;
   incoming(
     name: string,
     msg: {
@@ -119,6 +123,20 @@ export async function startFakeEvolution(
       if (u.searchParams.get("webhook") === "1")
         await notify(latest, "connection.update", { instance: latest, state: "close" });
       return send(200, { ok: true, instance: latest });
+    }
+    // Trava a última conexão "reconectando": a Evolution passa a recusar apagar a instância.
+    if (req.method === "POST" && path === "/__test/stuck-latest") {
+      const latest = [...instances.keys()].filter((n) => n.startsWith("crm_")).at(-1);
+      if (!latest) return send(404, { error: "nenhuma instância do CRM" });
+      const i = instances.get(latest);
+      if (i) i.state = "connecting";
+      api.stuck.add(latest);
+      return send(200, { ok: true, instance: latest });
+    }
+    const unstickM = path.match(/^\/__test\/unstick\/([^/]+)$/);
+    if (req.method === "POST" && unstickM) {
+      api.stuck.delete(unstickM[1] ?? "");
+      return send(200, { ok: true });
     }
     if (req.method === "POST" && path === "/__test/incoming") {
       const b = ((await body(req)) ?? {}) as { text?: string; from?: string; audio?: boolean; ad?: boolean };
@@ -212,6 +230,8 @@ export async function startFakeEvolution(
     }
     name = m(/^\/instance\/delete\/(.+)$/);
     if (req.method === "DELETE" && name) {
+      if ((api.deleteFails || api.stuck.has(name)) && instances.has(name))
+        return send(400, { message: ["[object Object]"] });
       if (!instances.delete(name)) return send(404, { status: 404 });
       return send(200, { status: "SUCCESS" });
     }
@@ -294,6 +314,8 @@ export async function startFakeEvolution(
     withoutWhatsapp,
     failSends: false,
     mediaExpired: false,
+    deleteFails: false,
+    stuck: new Set<string>(),
     async incoming(name, msg) {
       const id = msg.id ?? `IN${++seq}`;
       const message = msg.ad

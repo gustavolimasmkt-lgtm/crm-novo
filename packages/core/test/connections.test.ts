@@ -1,8 +1,9 @@
-import { webhookEvents, whatsappConnections } from "@crm/db";
+import { evolutionLeftovers, webhookEvents, whatsappConnections } from "@crm/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   acceptInvitation,
+  cleanupEvolutionLeftovers,
   createConnection,
   createEvolutionClient,
   createInvitation,
@@ -202,6 +203,38 @@ describe("conexões de WhatsApp", () => {
     expect(greencar?.state).toBe("open");
     expect(greencar?.webhook).toBe("https://outro-sistema.example/webhook");
     expect(fake.calls.some((x) => x.path.includes("GREENCAR"))).toBe(false);
+  });
+});
+
+describe("excluir com a Evolution travada", () => {
+  it("tira do CRM na hora e apaga a instância depois, quando a Evolution deixar", async () => {
+    const { adminActor, org } = await setup();
+    const c = await createConnection(db, evo, adminActor, org.id, { name: "Loja" }, BASE);
+    const name = await instanceNameOf(c.id);
+    fake.instances.get(name)!.state = "connecting";
+    fake.deleteFails = true;
+    try {
+      const r = await deleteConnection(db, evo, adminActor, org.id, c.id);
+      expect(r.pendingInEvolution).toBe(true);
+      expect(await db.select().from(whatsappConnections)).toHaveLength(0);
+      expect(fake.instances.has(name)).toBe(true);
+
+      // Continua travada: fica na fila e conta a tentativa.
+      expect(await cleanupEvolutionLeftovers(db, evo)).toEqual({ removed: 0, pending: 1 });
+      const [row] = await db.select().from(evolutionLeftovers);
+      expect(row?.attempts).toBe(1);
+    } finally {
+      fake.deleteFails = false;
+    }
+    expect(await cleanupEvolutionLeftovers(db, evo)).toEqual({ removed: 1, pending: 0 });
+    expect(fake.instances.has(name)).toBe(false);
+    expect(await db.select().from(evolutionLeftovers)).toHaveLength(0);
+    expect(fake.instances.get("GREENCAR")?.state).toBe("open");
+  });
+
+  it("instância que já sumiu da Evolution sai da fila sem erro", async () => {
+    await db.insert(evolutionLeftovers).values({ instanceName: "crm_sumiu_abc123" });
+    expect(await cleanupEvolutionLeftovers(db, evo)).toEqual({ removed: 1, pending: 0 });
   });
 });
 
