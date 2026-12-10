@@ -2,6 +2,7 @@ import { evolutionLeftovers, webhookEvents, whatsappConnections } from "@crm/db"
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  absorbSamePhoneConnections,
   acceptInvitation,
   cleanupEvolutionLeftovers,
   createConnection,
@@ -203,6 +204,33 @@ describe("conexões de WhatsApp", () => {
     expect(greencar?.state).toBe("open");
     expect(greencar?.webhook).toBe("https://outro-sistema.example/webhook");
     expect(fake.calls.some((x) => x.path.includes("GREENCAR"))).toBe(false);
+  });
+});
+
+describe("mesmo número em conexão nova", () => {
+  it("traz as conversas só da conexão antiga que caiu, nunca de uma que segue aberta", async () => {
+    const { adminActor, org } = await setup(3);
+    const open = async (name: string) => {
+      const c = await createConnection(db, evo, adminActor, org.id, { name }, BASE);
+      await fake.scan(await instanceNameOf(c.id));
+      await refreshConnection(db, evo, adminActor, org.id, c.id);
+      return c.id;
+    };
+    const velha = await open("Velha");
+    const paralela = await open("Paralela");
+    // As duas abertas com o mesmo número: nenhuma é desativada.
+    const ativas = async () =>
+      (await db.select().from(whatsappConnections))
+        .filter((c) => c.active)
+        .map((c) => c.id)
+        .sort();
+    expect(await ativas()).toEqual([velha, paralela].sort());
+
+    // A velha cai; a nova (mesmo número) absorve só ela.
+    await db.update(whatsappConnections).set({ status: "close" }).where(eq(whatsappConnections.id, velha));
+    const nova = await open("Nova");
+    expect(await ativas()).toEqual([paralela, nova].sort());
+    expect((await absorbSamePhoneConnections(db, org.id, nova)).moved).toBe(0);
   });
 });
 

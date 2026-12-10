@@ -498,6 +498,9 @@ export async function absorbSamePhoneConnections(db: Database, organizationId: s
       eq(whatsappConnections.organizationId, organizationId),
       eq(whatsappConnections.phone, to.phone),
       ne(whatsappConnections.id, toId),
+      // A mesma conta pode estar aberta em duas conexões (aparelhos conectados): não mexe na que
+      // continua funcionando, só na que caiu.
+      ne(whatsappConnections.status, "open"),
     ),
   });
   let moved = 0;
