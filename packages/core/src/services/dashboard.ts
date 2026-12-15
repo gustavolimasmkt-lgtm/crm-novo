@@ -41,6 +41,12 @@ export function periodRange(p: string, now = new Date()) {
 }
 
 const n = (v: unknown) => Number(v ?? 0);
+
+/** Respostas que só encerram o assunto ("ok", "obrigado", "valeu"...): não pedem resposta nossa. */
+const ACK_RE =
+  "^(ok|okay|okk+|blz|blza|beleza|show|top|massa|joia|jóia|valeu|vlw|tmj|obg|obrigad[oa]|muito obrigad[oa]|" +
+  "brigad[oa]|de nada|fechou|fechado|combinado|certo|perfeito|tranquilo|entendi|t[aá] bom|t[aá] certo|" +
+  "(blz|beleza|show|ok|fechou) ent[aã]o)$";
 const ts = (d: Date) => sql`${d.toISOString()}::timestamptz`;
 
 /**
@@ -113,6 +119,27 @@ export async function getDashboard(
   `);
 
   // Aguardando resposta agora (cliente falou por último há mais de 10 min e a IA não vai responder).
+  // Fica de fora o que não pede resposta: figurinha, emoji solto ou um "ok/obrigado/valeu" no fim
+  // da conversa, e o cliente que já tem follow up marcado para depois de hoje (já sabemos quando falar).
+  const needsReply = sql`
+    and not exists (
+      select 1 from (
+        select m.type, m.body from messages m
+        where m.conversation_id = c.id and not m.internal
+        order by m.sent_at desc limit 1
+      ) lm
+      where lm.type = 'sticker'
+         or (lm.type = 'text' and (
+              coalesce(lm.body, '') !~ '[[:alnum:]]'
+              or lower(regexp_replace(trim(lm.body), '[^[:alnum:]]+$', '')) ~* ${ACK_RE}
+            ))
+    )
+    and not exists (
+      select 1 from deals d
+      where d.organization_id = c.organization_id and d.contact_id = c.contact_id
+        and d.closed_at is null and not d.follow_up_daily
+        and d.follow_up_on > (now() at time zone 'America/Sao_Paulo')::date
+    )`;
   const waiting = await db.execute<{
     id: string;
     contact_name: string | null;
@@ -129,6 +156,7 @@ export async function getDashboard(
     where c.organization_id = ${org} and c.status = 'open' and c.last_message_from_me = false
       and c.last_message_at < now() - interval '10 minutes'
       and not exists (select 1 from ai_jobs j where j.conversation_id = c.id)
+      ${needsReply}
       and not exists (select 1 from users tu join memberships tm on tm.user_id = tu.id
                       where tm.organization_id = c.organization_id and tu.phone = ct.phone)
       ${userId ? (manager ? sql`and c.assigned_user_id = ${userId}::uuid` : sql`and (c.assigned_user_id = ${userId}::uuid or c.assigned_user_id is null)`) : sql``}
@@ -140,6 +168,7 @@ export async function getDashboard(
     where c.organization_id = ${org} and c.status = 'open' and c.last_message_from_me = false
       and c.last_message_at < now() - interval '10 minutes'
       and not exists (select 1 from ai_jobs j where j.conversation_id = c.id)
+      ${needsReply}
       and not exists (select 1 from users tu join memberships tm on tm.user_id = tu.id
                       where tm.organization_id = c.organization_id and tu.phone = ct.phone)
       ${userId ? (manager ? sql`and c.assigned_user_id = ${userId}::uuid` : sql`and (c.assigned_user_id = ${userId}::uuid or c.assigned_user_id is null)`) : sql``}
@@ -201,7 +230,8 @@ export async function getDashboard(
           (select count(*)::int from conversations c where c.organization_id = ${org} and c.assigned_user_id = u.id
              and c.status = 'open' and c.last_message_from_me = false
              and c.last_message_at < now() - interval '10 minutes'
-             and not exists (select 1 from ai_jobs j where j.conversation_id = c.id)) as waiting
+             and not exists (select 1 from ai_jobs j where j.conversation_id = c.id)
+             ${needsReply}) as waiting
         from memberships m join users u on u.id = m.user_id
         where m.organization_id = ${org} and m.active
         order by won_cents desc, won desc, leads desc, u.name
