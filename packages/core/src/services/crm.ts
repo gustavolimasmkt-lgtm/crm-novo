@@ -438,6 +438,9 @@ export type BoardDeal = {
   tagIds: string[];
 };
 
+/** Quantas negociações de Ganho e de Perdido o quadro mostra (as mais recentes). */
+export const BOARD_CLOSED_LIMIT = 30;
+
 export async function getBoard(
   db: Database,
   actor: ActorU,
@@ -482,34 +485,57 @@ export async function getBoard(
   if (opts.qualification === "none") conds.push(isNull(deals.qualification));
   else if (opts.qualification === "qualified" || opts.qualification === "disqualified")
     conds.push(eq(deals.qualification, opts.qualification));
-  const rows = await db
-    .select({
-      id: deals.id,
-      number: deals.number,
-      title: deals.title,
-      interest: deals.interest,
-      followUpOn: deals.followUpOn,
-      followUpDaily: deals.followUpDaily,
-      lostReason: deals.lostReason,
-      valueCents: deals.valueCents,
-      stageId: deals.stageId,
-      contactId: deals.contactId,
-      contactPhone: contacts.phone,
-      assignedUserId: deals.assignedUserId,
-      assignedUserName: users.name,
-      updatedAt: deals.updatedAt,
-      createdAt: deals.createdAt,
-      qualification: deals.qualification,
-      tagIds: sql<
-        string[]
-      >`coalesce((select array_agg(dt.tag_id) from ${dealTags} dt where dt.deal_id = ${deals.id}), '{}')`,
-    })
-    .from(deals)
-    .innerJoin(contacts, eq(contacts.id, deals.contactId))
-    .leftJoin(users, eq(users.id, deals.assignedUserId))
-    .where(and(...conds))
-    .orderBy(desc(deals.stageChangedAt))
-    .limit(2000);
+  const fields = {
+    id: deals.id,
+    number: deals.number,
+    title: deals.title,
+    interest: deals.interest,
+    followUpOn: deals.followUpOn,
+    followUpDaily: deals.followUpDaily,
+    lostReason: deals.lostReason,
+    valueCents: deals.valueCents,
+    stageId: deals.stageId,
+    contactId: deals.contactId,
+    contactPhone: contacts.phone,
+    assignedUserId: deals.assignedUserId,
+    assignedUserName: users.name,
+    updatedAt: deals.updatedAt,
+    createdAt: deals.createdAt,
+    qualification: deals.qualification,
+    tagIds: sql<
+      string[]
+    >`coalesce((select array_agg(dt.tag_id) from ${dealTags} dt where dt.deal_id = ${deals.id}), '{}')`,
+  };
+  const select = (extra: SQL | undefined, limit: number) =>
+    db
+      .select(fields)
+      .from(deals)
+      .innerJoin(contacts, eq(contacts.id, deals.contactId))
+      .leftJoin(users, eq(users.id, deals.assignedUserId))
+      .where(and(...conds, extra))
+      .orderBy(desc(deals.stageChangedAt))
+      .limit(limit);
+  // Ganho e Perdido só crescem: sem busca, o quadro traz as mais recentes de cada uma (a contagem e a
+  // soma continuam exatas). O resto fica na Lista.
+  const closed = q ? [] : pipeline.stages.filter((s) => s.kind === "won" || s.kind === "lost");
+  const closedIds = closed.map((s) => s.id);
+  const [openRows, closedRows, closedTotals] = await Promise.all([
+    select(closedIds.length ? notInArray(deals.stageId, closedIds) : undefined, 2000),
+    Promise.all(closed.map((s) => select(eq(deals.stageId, s.id), BOARD_CLOSED_LIMIT))),
+    closedIds.length
+      ? db
+          .select({
+            stageId: deals.stageId,
+            count: sql<number>`count(*)::int`,
+            total: sql<number>`coalesce(sum(${deals.valueCents}), 0)::bigint`,
+          })
+          .from(deals)
+          .innerJoin(contacts, eq(contacts.id, deals.contactId))
+          .where(and(...conds, inArray(deals.stageId, closedIds)))
+          .groupBy(deals.stageId)
+      : [],
+  ]);
+  const rows = [...openRows, ...closedRows.flat()];
   const showValues = can(actor, "deals.view_values");
   const items: BoardDeal[] = rows.map((r) => ({
     ...r,
@@ -520,13 +546,21 @@ export async function getBoard(
     pipeline: { id: pipeline.id, name: pipeline.name },
     stages: pipeline.stages.map((s) => {
       const ds = items.filter((d) => d.stageId === s.id);
+      const agg = closedTotals.find((t) => t.stageId === s.id);
+      const count = agg ? Number(agg.count) : closedIds.includes(s.id) ? 0 : ds.length;
       return {
         id: s.id,
         name: s.name,
         color: s.color,
         kind: s.kind,
-        count: ds.length,
-        totalCents: showValues ? ds.reduce((a, d) => a + (d.valueCents ?? 0), 0) : null,
+        count,
+        /** Quantas ficaram de fora do quadro (só Ganho e Perdido, sem busca). */
+        hidden: count - ds.length,
+        totalCents: showValues
+          ? agg
+            ? Number(agg.total)
+            : ds.reduce((a, d) => a + (d.valueCents ?? 0), 0)
+          : null,
         deals: ds,
       };
     }),

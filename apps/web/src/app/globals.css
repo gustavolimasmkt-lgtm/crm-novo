@@ -189,3 +189,9 @@ select[multiple] {
 .kb-open .kb-tight {
   padding-bottom: 0.5rem;
 }
+
+/* Quadro do CRM: fichas fora da tela só são desenhadas quando chegam perto (centenas de negociações). */
+.deal-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 132px;
+}

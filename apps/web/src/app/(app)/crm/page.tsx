@@ -14,12 +14,14 @@ export default async function CrmPage({
   const ctx = await requireOrg();
   const db = getDb();
   const sp = await searchParams;
-  const [board, people, sources, tagList] = await Promise.all([
-    getBoard(db, ctx.actor, ctx.organization.id, { pipelineId: sp.funil }),
+  const [people, sources, tagList] = await Promise.all([
     listAssignableUsers(db, ctx.organization.id),
     listSources(db, ctx.organization.id),
     listTags(db, ctx.organization.id),
   ]);
+  // Mesmo filtro que o quadro usa na tela: assim ele não precisa buscar de novo ao abrir.
+  const tagId = tagList.some((t) => t.id === sp.etiqueta) ? (sp.etiqueta ?? "") : "";
+  const board = await getBoard(db, ctx.actor, ctx.organization.id, { pipelineId: sp.funil, tagId });
   return (
     <Board
       initial={JSON.parse(JSON.stringify(board))}
@@ -33,7 +35,8 @@ export default async function CrmPage({
       canSettings={can(ctx.actor, "settings.manage")}
       canExport={can(ctx.actor, "reports.view")}
       initialView={sp.ver === "lista" ? "lista" : "quadro"}
-      initialTagId={tagList.some((t) => t.id === sp.etiqueta) ? (sp.etiqueta ?? "") : ""}
+      initialTagId={tagId}
+      renderId={crypto.randomUUID()}
     />
   );
 }

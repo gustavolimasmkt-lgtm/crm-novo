@@ -52,6 +52,8 @@ type Stage = {
   color: string;
   kind: "open" | "scheduled" | "won" | "lost";
   count: number;
+  /** Ganho e Perdido: quantas ficaram só na Lista (o quadro traz as mais recentes). */
+  hidden?: number;
   totalCents: number | null;
   deals: Deal[];
 };
@@ -80,6 +82,12 @@ async function api<T>(url: string, body?: unknown): Promise<T> {
   return j as T;
 }
 
+/**
+ * Renderizações do servidor já mostradas nesta aba. A primeira vez os dados acabaram de chegar e o
+ * quadro não busca de novo; voltar para a página reaproveita a mesma renderização (dados velhos): aí busca.
+ */
+const seenRenders = new Set<string>();
+
 function daysSince(iso: string) {
   const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
   return d <= 0 ? "hoje" : d === 1 ? "1 dia" : `${d} dias`;
@@ -98,6 +106,7 @@ export function Board({
   canExport,
   initialView,
   initialTagId = "",
+  renderId,
 }: {
   initial: BoardData;
   initialOpen: string | null;
@@ -111,6 +120,7 @@ export function Board({
   canExport: boolean;
   initialView: "quadro" | "lista";
   initialTagId?: string;
+  renderId: string;
 }) {
   const [board, setBoard] = useState(initial);
   const [pipelineId, setPipelineId] = useState(initial.pipeline.id);
@@ -161,6 +171,10 @@ export function Board({
   const [askLost, setAskLost] = useState<{ dealId: string; stageId: string; title: string } | null>(null);
   const [open, setOpen] = useState<string | null>(initialOpen);
   const [view, setView] = useState(initialView);
+  const viewRef = useRef(initialView);
+  viewRef.current = view;
+  // "Ver na Lista" de uma coluna de Ganho/Perdido: abre a Lista já filtrada nessa etapa.
+  const [listStage, setListStage] = useState("");
   // Trocou para a Lista: sai da seleção do quadro. Esc também sai.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reage só à troca de visão
   useEffect(() => {
@@ -222,10 +236,18 @@ export function Board({
     }
   }, [pipelineId, q, owner, tagId, followUp, qualification]);
 
+  const firstLoad = useRef(true);
   useEffect(() => {
+    if (firstLoad.current) {
+      firstLoad.current = false;
+      if (!seenRenders.has(renderId)) {
+        seenRenders.add(renderId);
+        return;
+      }
+    }
     const t = setTimeout(load, q ? 250 : 0);
     return () => clearTimeout(t);
-  }, [load, q]);
+  }, [load, q, renderId]);
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -240,7 +262,10 @@ export function Board({
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | null = null;
     const off = subscribeLive((ev) => {
-      if (ev.t === "inbound" || ev.t === "connection_down") return;
+      if (ev.t === "connection_down") return;
+      // Lead novo aparece na hora; outras mensagens não mudam o quadro (a Lista mostra "parada há").
+      if (ev.t === "inbound" && !ev.lead) return;
+      if (ev.t === "message" && viewRef.current === "quadro") return;
       if (t) clearTimeout(t);
       t = setTimeout(() => {
         load();
@@ -312,7 +337,10 @@ export function Board({
               aria-selected={view === v}
               aria-label={v === "quadro" ? "Quadro" : "Lista"}
               title={v === "quadro" ? "Quadro" : "Lista"}
-              onClick={() => setView(v)}
+              onClick={() => {
+                setListStage("");
+                setView(v);
+              }}
               className={cx(
                 "flex items-center rounded-full px-2.5 py-1.5 md:px-3 md:py-1",
                 view === v ? "bg-surface shadow-sm" : "text-ink-2",
@@ -522,6 +550,7 @@ export function Board({
           canDelete={canDelete}
           canExport={canExport}
           refreshKey={tick}
+          initialStage={listStage}
           onOpen={setOpen}
           onChanged={load}
         />
@@ -622,7 +651,7 @@ export function Board({
                       }}
                       onClick={() => (selecting ? togglePick([d.id]) : setOpen(d.id))}
                       className={cx(
-                        "block w-full rounded-xl bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition hover:shadow-md",
+                        "deal-card block w-full rounded-xl bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition hover:shadow-md",
                         selecting && picked.has(d.id) && "ring-2 ring-accent",
                       )}
                     >
@@ -712,8 +741,20 @@ export function Board({
                       </div>
                     </button>
                   ))}
-                  {s.deals.length === 0 && (
+                  {s.deals.length === 0 && !s.hidden && (
                     <p className="px-2 py-6 text-center text-[13px] text-ink-3">Vazio</p>
+                  )}
+                  {(s.hidden ?? 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setListStage(s.id);
+                        setView("lista");
+                      }}
+                      className="w-full rounded-xl px-3 py-2.5 text-center text-[13px] font-medium text-accent hover:bg-surface"
+                    >
+                      Mais {s.hidden} {s.hidden === 1 ? "antiga" : "antigas"} na Lista
+                    </button>
                   )}
                 </div>
               </section>

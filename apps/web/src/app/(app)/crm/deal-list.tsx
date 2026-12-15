@@ -80,6 +80,7 @@ export function DealList({
   canDelete,
   canExport,
   refreshKey,
+  initialStage = "",
   onOpen,
   onChanged,
 }: {
@@ -97,10 +98,12 @@ export function DealList({
   canDelete: boolean;
   canExport: boolean;
   refreshKey: number;
+  /** Etapa já escolhida no filtro ao abrir (ex.: "Mais antigas na Lista" do quadro). */
+  initialStage?: string;
   onOpen: (id: string) => void;
   onChanged: () => void;
 }) {
-  const [f, setF] = useState<Filters>(EMPTY);
+  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, etapa: initialStage }));
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ListData | null>(null);
   const [error, setError] = useState<string | null>(null);

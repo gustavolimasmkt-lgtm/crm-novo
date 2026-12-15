@@ -101,6 +101,43 @@ describe("valores e datas", () => {
   });
 });
 
+describe("quadro com muitas negociações fechadas", () => {
+  it("Ganho e Perdido trazem as 30 mais recentes, com contagem e soma de todas; a busca acha as antigas", async () => {
+    const { org, admin } = await setup();
+    const board0 = await getBoard(db, admin, org.id);
+    const lost = board0.stages.find((s) => s.kind === "lost")!;
+    for (let i = 1; i <= 33; i++) {
+      const id = await createDeal(db, admin, org.id, {
+        phone: `48 99800-${String(1000 + i)}`,
+        title: `Perdido ${i}`,
+        valueCents: 100_00,
+      });
+      await moveDeal(db, admin, org.id, id, lost.id);
+      // Ordem garantida: a 1 é a mais antiga.
+      await db
+        .update(deals)
+        .set({ stageChangedAt: new Date(Date.UTC(2026, 0, 1, 0, i)) })
+        .where(eq(deals.id, id));
+    }
+    await createDeal(db, admin, org.id, { phone: "48 99800-2000", title: "Aberto" });
+
+    const board = await getBoard(db, admin, org.id);
+    const col = board.stages.find((s) => s.id === lost.id)!;
+    expect(col.count).toBe(33);
+    expect(col.hidden).toBe(3);
+    expect(col.totalCents).toBe(33 * 100_00);
+    expect(col.deals).toHaveLength(30);
+    expect(col.deals[0]?.title).toBe("Perdido 33");
+    expect(col.deals.map((d) => d.title)).not.toContain("Perdido 1");
+    expect(board.stages[0]).toMatchObject({ count: 1, hidden: 0 });
+
+    const found = await getBoard(db, admin, org.id, { q: "Perdido 1" });
+    const hit = found.stages.find((s) => s.id === lost.id)!;
+    expect(hit.deals.map((d) => d.title)).toContain("Perdido 1");
+    expect(hit.hidden).toBe(0);
+  });
+});
+
 describe("funil e negociações", () => {
   it("cria funil padrão e lead automático para quem escreve pela primeira vez", async () => {
     const { org, admin } = await setup();
