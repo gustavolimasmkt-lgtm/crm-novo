@@ -31,7 +31,7 @@ type Row = {
   idleDays: number;
 };
 type ListData = { total: number; page: number; pageSize: number; showValues: boolean; rows: Row[] };
-type Opt = { id: string; name: string; kind?: "organize" | "dispatch" };
+type Opt = { id: string; name: string; color?: string; kind?: "organize" | "dispatch" };
 type StageOpt = { id: string; name: string; kind?: string };
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
@@ -276,7 +276,8 @@ export function DealList({
             </option>
           ))}
         </Select>
-        <span className="flex items-center gap-1.5 text-ink-2">
+        {/* "Criada de ... até ..." fica junto: não quebra a linha no meio do período. */}
+        <span className="flex flex-wrap items-center gap-1.5 text-ink-2">
           Criada de
           <Input
             type="date"
@@ -285,8 +286,6 @@ export function DealList({
             onChange={(e) => set("de", e.target.value)}
             className="h-9 w-[9.5rem]"
           />
-        </span>
-        <span className="flex items-center gap-1.5 text-ink-2">
           até
           <Input
             type="date"
@@ -438,9 +437,7 @@ export function DealList({
                     {r.stageName}
                   </span>
                   <LostReasonLine reason={r.lostReason} />
-                  {r.tagNames.length > 0 && (
-                    <p className="truncate text-[11px] text-ink-3">{r.tagNames.join(", ")}</p>
-                  )}
+                  {r.tagNames.length > 0 && <TagChips names={r.tagNames} tags={tags} />}
                 </td>
                 <td className="hidden px-2 py-2.5 md:table-cell">
                   {r.assignedUserName ? (
@@ -512,6 +509,35 @@ export function DealList({
 }
 
 /** Barra de ações em massa: usada na Lista e no Quadro do CRM. */
+/** Etiquetas na lista com a mesma cara do quadro (cor da etiqueta; lista de disparo com contorno). */
+function TagChips({ names, tags }: { names: string[]; tags: Opt[] }) {
+  return (
+    <div className="mt-1 flex flex-wrap gap-1">
+      {names.map((n) => {
+        const t = tags.find((x) => x.name === n);
+        const color = t?.color ?? "var(--text-3)";
+        return t?.kind === "dispatch" ? (
+          <span
+            key={n}
+            className="rounded-full border px-1.5 py-px text-[11px] font-medium"
+            style={{ borderColor: color, color }}
+          >
+            {n}
+          </span>
+        ) : (
+          <span
+            key={n}
+            className="rounded-full px-1.5 py-px text-[11px] font-medium text-white"
+            style={{ background: color }}
+          >
+            {n}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function BulkBar({
   count,
   canSelectAll,
@@ -543,6 +569,11 @@ export function BulkBar({
   const [other, setOther] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
+  // Celular: a barra fica presa embaixo (acima das abas) e a página ganha espaço para não cobrir a última ficha.
+  useEffect(() => {
+    document.documentElement.classList.add("has-bulkbar");
+    return () => document.documentElement.classList.remove("has-bulkbar");
+  }, []);
 
   async function run() {
     setBusy(true);
@@ -601,7 +632,7 @@ export function BulkBar({
 
   return (
     <div
-      className="sticky top-14 z-20 flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] bg-ink px-4 py-2.5 text-[14px] text-bg shadow-float md:top-2"
+      className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+60px)] z-30 flex flex-wrap items-center gap-2 rounded-[var(--radius-card)] bg-ink px-4 py-2.5 text-[14px] text-bg shadow-float md:sticky md:inset-x-auto md:bottom-auto md:top-2 md:z-20"
       data-testid="acoes-massa"
     >
       <span className="font-semibold">

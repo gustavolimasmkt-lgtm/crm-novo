@@ -195,3 +195,10 @@ select[multiple] {
   content-visibility: auto;
   contain-intrinsic-size: auto 132px;
 }
+
+/* Celular com a barra de ações em massa presa embaixo: espaço extra para ela não cobrir o fim da página. */
+@media (max-width: 767px) {
+  .has-bulkbar main {
+    padding-bottom: 14rem;
+  }
+}

@@ -2,6 +2,7 @@
 
 import {
   Car,
+  Check,
   CheckSquare,
   KanbanSquare,
   List,
@@ -664,7 +665,7 @@ export function Board({
                               picked.has(d.id) ? "border-accent bg-accent" : "border-ink-3/50",
                             )}
                           >
-                            {picked.has(d.id) ? "✓" : ""}
+                            {picked.has(d.id) && <Check size={14} strokeWidth={3} />}
                           </span>
                         )}
                         <p className="line-clamp-2 min-w-0 flex-1 text-[15px] font-medium leading-snug">

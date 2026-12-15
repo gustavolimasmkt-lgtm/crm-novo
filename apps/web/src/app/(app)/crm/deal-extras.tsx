@@ -52,9 +52,10 @@ export function FollowUpBadge({
       className={cx(
         "inline-flex max-w-full items-center gap-1 rounded-full font-semibold",
         size === "sm" ? "px-1.5 py-0.5 text-[11px]" : "px-2 py-0.5 text-[12px]",
-        st.tone === "late" && "bg-danger text-white",
-        st.tone === "today" && "bg-warn text-white",
-        st.tone === "daily" && "bg-accent text-white",
+        // No escuro as cores de status são claras: texto escuro para dar leitura.
+        st.tone === "late" && "bg-danger text-white dark:text-black",
+        st.tone === "today" && "bg-warn text-white dark:text-black",
+        st.tone === "daily" && "bg-accent text-white dark:text-black",
         st.tone === "soon" && "bg-fill text-ink-2",
       )}
     >
