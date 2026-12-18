@@ -612,9 +612,25 @@ function Thread({
     setEditing(null);
   }, [id]);
 
+  // Abriu a conversa: vai direto para o fim. Chegou mensagem nova: desce suave (se já estava perto do fim).
+  const shownId = useRef<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reage à quantidade e à troca de conversa
   useEffect(() => {
-    if (count) bottom.current?.scrollIntoView({ block: "end" });
-  }, [count]);
+    if (!count) return;
+    const box = bottom.current?.parentElement;
+    if (shownId.current !== id) {
+      shownId.current = id;
+      bottom.current?.scrollIntoView({ block: "end" });
+      return;
+    }
+    const near = box ? box.scrollHeight - box.scrollTop - box.clientHeight < 240 : true;
+    if (near) bottom.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [count, id]);
+  // Mensagens já mostradas nesta conversa: só as que chegarem depois entram com animação.
+  const seen = useRef<{ id: string | null; ids: Set<string> }>({ id: null, ids: new Set() });
+  if (seen.current.id !== id && thread) {
+    seen.current = { id, ids: new Set(thread.messages.map((m) => m.id)) };
+  }
   // Teclado abriu/fechou no celular: se estava no fim, continua mostrando a última mensagem.
   useEffect(() => {
     const vv = window.visualViewport;
@@ -802,7 +818,7 @@ function Thread({
       )}
 
       <div
-        className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 md:px-6"
+        className="flex-1 overflow-y-auto overscroll-contain bg-bg px-3 py-4 md:px-6"
         data-testid="thread-messages"
       >
         {c && thread?.messages.length === 0 && (
@@ -817,22 +833,33 @@ function Thread({
                 {g.label}
               </span>
             </div>
-            {g.items.map((m) => (
-              <Bubble
-                key={m.id}
-                m={m}
-                onRetry={onChanged}
-                onReply={() => {
-                  setEditing(null);
-                  setReplyTo(m);
-                }}
-                onEdit={() => {
-                  setReplyTo(null);
-                  setEditing(m);
-                }}
-                onError={setActionError}
-              />
-            ))}
+            {g.items.map((m, i) => {
+              const prev = g.items[i - 1];
+              const next = g.items[i + 1];
+              const first = !prev || !sameRun(prev, m);
+              const last = !next || !sameRun(m, next);
+              const fresh = !seen.current.ids.has(m.id);
+              if (fresh) seen.current.ids.add(m.id);
+              return (
+                <Bubble
+                  key={m.id}
+                  m={m}
+                  first={first}
+                  last={last}
+                  fresh={fresh}
+                  onRetry={onChanged}
+                  onReply={() => {
+                    setEditing(null);
+                    setReplyTo(m);
+                  }}
+                  onEdit={() => {
+                    setReplyTo(null);
+                    setEditing(m);
+                  }}
+                  onError={setActionError}
+                />
+              );
+            })}
           </div>
         ))}
         <div ref={bottom} />
@@ -1075,14 +1102,33 @@ function SummaryBar({ conv, onChanged, lead }: { conv: Conv; onChanged: () => vo
   );
 }
 
+/** Mensagens seguidas da mesma pessoa (até 5 min entre uma e outra) ficam agrupadas. */
+function sameRun(a: Msg, b: Msg) {
+  return (
+    a.direction === b.direction &&
+    a.internal === b.internal &&
+    a.sentByAi === b.sentByAi &&
+    (a.sentByName ?? "") === (b.sentByName ?? "") &&
+    Math.abs(new Date(b.sentAt).getTime() - new Date(a.sentAt).getTime()) < 5 * 60_000
+  );
+}
+
 function Bubble({
   m,
+  first = true,
+  last = true,
+  fresh = false,
   onRetry,
   onReply,
   onEdit,
   onError,
 }: {
   m: Msg;
+  /** Primeira e última de um grupo de mensagens seguidas da mesma pessoa. */
+  first?: boolean;
+  last?: boolean;
+  /** Chegou agora (entra com animação). */
+  fresh?: boolean;
   onRetry: () => void;
   onReply: () => void;
   onEdit: () => void;
@@ -1093,7 +1139,7 @@ function Bubble({
   const [menu, setMenu] = useState(false);
   if (m.internal)
     return (
-      <div className="mb-1.5 flex justify-end" data-testid="note">
+      <div className={cx("flex justify-end", last ? "mb-2" : "mb-0.5", fresh && "msg-in")} data-testid="note">
         <div className="max-w-[82%] rounded-[18px] rounded-br-md border border-warn/30 bg-warn-soft px-3 py-2 text-ink md:max-w-[65%]">
           <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold text-warn">
             <StickyNote size={12} /> Nota interna{m.sentByName ? ` · ${m.sentByName.split(" ")[0]}` : ""}
@@ -1116,9 +1162,31 @@ function Bubble({
       onError((e as Error).message);
     }
   }
+  // Horário (e quem mandou) no canto da última linha do texto, como no WhatsApp.
+  const inlineMeta = !!showBody && m.status !== "failed";
+  const meta = (spacer: boolean) => (
+    <>
+      {m.automation && AUTOMATION_LABEL[m.automation] && (
+        <span className="mr-1 font-semibold">{AUTOMATION_LABEL[m.automation]}</span>
+      )}
+      {m.editedAt && <span className="mr-1">editada</span>}
+      {out && m.sentByAi && <span className="mr-1 font-semibold">IA</span>}
+      {out && !m.sentByAi && m.sentByName && first && (
+        <span className="mr-1 truncate">{m.sentByName.split(" ")[0]}</span>
+      )}
+      <span className="tabular-nums">{messageTime(m.sentAt)}</span>
+      {/* Na cópia que só reserva espaço, um bloco do mesmo tamanho (sem rótulo duplicado). */}
+      {out && (spacer ? <span className="inline-block w-3.5" /> : <StatusIcon s={m.status} />)}
+    </>
+  );
   return (
     <div
-      className={cx("group mb-1.5 flex items-center gap-1", out ? "justify-end" : "justify-start")}
+      className={cx(
+        "group flex items-center gap-1",
+        out ? "justify-end" : "justify-start",
+        last ? "mb-2" : "mb-0.5",
+        fresh && "msg-in",
+      )}
       data-testid="message"
     >
       {out && !deleted && (
@@ -1133,8 +1201,12 @@ function Bubble({
       )}
       <div
         className={cx(
-          "max-w-[82%] rounded-[18px] px-3 py-2 md:max-w-[65%]",
-          out ? "rounded-br-md bg-accent text-white" : "rounded-bl-md bg-fill text-ink",
+          "relative max-w-[82%] rounded-[18px] px-3 py-1.5 md:max-w-[65%]",
+          // A pontinha fica só na primeira do grupo.
+          first && (out ? "rounded-tr-[6px]" : "rounded-tl-[6px]"),
+          out
+            ? "bg-accent text-white"
+            : "bg-surface text-ink shadow-[0_1px_1px_rgba(0,0,0,0.06)] dark:shadow-none",
           m.status === "failed" && "bg-danger-soft text-danger",
           deleted && "opacity-70",
         )}
@@ -1166,27 +1238,23 @@ function Bubble({
             )}
           >
             {m.body}
+            {inlineMeta && (
+              // Reserva o espaço do horário no fim da última linha (o horário de verdade fica por cima).
+              <span aria-hidden className="invisible ml-2 inline-flex items-center gap-1 text-[11px]">
+                {meta(true)}
+              </span>
+            )}
           </p>
         )}
-        {m.type === "other" && !m.body && (
-          <p className="text-[14px] italic opacity-80">Mensagem não suportada</p>
-        )}
+        {m.type === "other" && !m.body && <p className="text-[14px] opacity-80">Mensagem não suportada</p>}
         <div
           className={cx(
-            "mt-1 flex items-center justify-end gap-1 text-[11px]",
+            "flex items-center justify-end gap-1 text-[11px] leading-none",
+            inlineMeta ? "absolute right-3 bottom-[7px]" : "mt-1",
             out ? "text-white/75" : "text-ink-3",
           )}
         >
-          {m.automation && AUTOMATION_LABEL[m.automation] && (
-            <span className="mr-1 font-semibold">{AUTOMATION_LABEL[m.automation]}</span>
-          )}
-          {m.editedAt && <span className="mr-1 italic">editada</span>}
-          {out && m.sentByAi && <span className="mr-1 font-semibold">IA</span>}
-          {out && !m.sentByAi && m.sentByName && (
-            <span className="mr-1 truncate">{m.sentByName.split(" ")[0]}</span>
-          )}
-          <span>{messageTime(m.sentAt)}</span>
-          {out && <StatusIcon s={m.status} />}
+          {meta(false)}
         </div>
         {m.status === "failed" && (
           <button
@@ -1848,7 +1916,7 @@ function Composer({
               type="button"
               onClick={() => voice.start()}
               disabled={sending}
-              className="mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white disabled:opacity-30"
+              className="pop-in mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-transform active:scale-95 disabled:opacity-30"
               aria-label="Gravar áudio"
               title="Gravar áudio (vai como mensagem de voz)"
             >
@@ -1859,7 +1927,7 @@ function Composer({
               type="submit"
               disabled={sending || (!text.trim() && !file)}
               className={cx(
-                "mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition disabled:opacity-30",
+                "pop-in mb-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white transition-[transform,opacity] active:scale-95 disabled:opacity-30",
                 note ? "bg-warn" : "bg-accent",
               )}
               aria-label={

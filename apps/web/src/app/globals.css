@@ -202,3 +202,29 @@ select[multiple] {
     padding-bottom: 14rem;
   }
 }
+
+/* Conversas: mensagem que chega entra subindo de leve; botão de enviar/gravar aparece com um "pop". */
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+.msg-in {
+  animation: msg-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.pop-in {
+  animation: pop-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg-in,
+  .pop-in {
+    animation: none;
+  }
+}
