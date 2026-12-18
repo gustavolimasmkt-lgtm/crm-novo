@@ -22,6 +22,7 @@ import {
 import { maybeEnqueueAi } from "./agent.js";
 import { autoCreateDeal } from "./crm.js";
 import { notifyOrg } from "./events.js";
+import { lidPairOf, linkLidToPhone } from "./lid.js";
 import { alertNewMessage, distributeLead } from "./rotation.js";
 
 type Connection = typeof whatsappConnections.$inferSelect;
@@ -167,6 +168,9 @@ export async function storeParsedMessage(
   p: ParsedMessage,
   opts: { history?: boolean } = {},
 ) {
+  // Veio o número junto do lid: se existia contato só com o lid (histórico), junta no do número.
+  const pair = lidPairOf(p.raw);
+  if (pair && p.contactJid === pair[1]) await linkLidToPhone(db, c.organizationId, pair[0], pair[1]);
   const { conversation, contact } = await upsertContactAndConversation(db, c, p);
   const [msg] = await db
     .insert(messages)

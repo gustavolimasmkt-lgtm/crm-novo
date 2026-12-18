@@ -6,6 +6,7 @@ import { type EvolutionApi, INSTANCE_PREFIX, jidToPhone } from "../whatsapp/evol
 import { parseMessage, parseProtocol } from "../whatsapp/parse.js";
 import { AppError } from "./errors.js";
 import { notifyOrg } from "./events.js";
+import { lidPairOf, relinkLidContacts } from "./lid.js";
 import { storeParsedMessage } from "./messages.js";
 
 /**
@@ -23,6 +24,9 @@ export type HistoryJob = {
   imported: number;
   duplicates: number;
   skipped: number;
+  /** Contatos "@lid" (sem número) ligados ao número/negociação, ou que ganharam o nome. */
+  linked: number;
+  named: number;
   error: string | null;
 };
 
@@ -130,11 +134,15 @@ export async function startHistoryImport(
     imported: 0,
     duplicates: 0,
     skipped: 0,
+    linked: 0,
+    named: 0,
     error: null,
   };
   jobs.set(c.id, job);
 
   const done = (async () => {
+    // lid -> número que aparecer em qualquer mensagem: vale para as outras do mesmo contato.
+    const known = new Map<string, string>();
     try {
       for (const source of sources) {
         for (let page = 1; page <= MAX_PAGES; page++) {
@@ -150,6 +158,13 @@ export async function startHistoryImport(
               job.skipped++;
               continue;
             }
+            const pair = lidPairOf(rec);
+            if (pair) known.set(pair[0], pair[1]);
+            const alt = p.contactJid.endsWith("@lid") ? known.get(p.contactJid) : undefined;
+            if (alt) {
+              p.contactJid = alt;
+              p.phone = jidToPhone(alt);
+            }
             const res = await storeParsedMessage(db, c, p, { history: true });
             if (res.duplicate) job.duplicates++;
             else job.imported++;
@@ -157,6 +172,9 @@ export async function startHistoryImport(
           if (!r.records.length || page >= r.pages) break;
         }
       }
+      const rl = await relinkLidContacts(db, evo, organizationId, c, { known, sources });
+      job.linked = rl.linked;
+      job.named = rl.named;
     } catch (e) {
       job.error = (e as Error)?.message ?? String(e);
       console.error("[histórico] importação parou:", job.error);
@@ -164,7 +182,7 @@ export async function startHistoryImport(
       job.running = false;
       job.finishedAt = new Date();
       console.log(
-        `[histórico] ${job.imported} mensagem(ns) importada(s), ${job.duplicates} já existiam, de ${job.sources.length} origem(ns)`,
+        `[histórico] ${job.imported} mensagem(ns) importada(s), ${job.duplicates} já existiam, de ${job.sources.length} origem(ns); ${job.linked} contato(s) ligado(s) ao número, ${job.named} com nome`,
       );
       await db
         .insert(auditLog)
@@ -179,6 +197,8 @@ export async function startHistoryImport(
             read: job.read,
             imported: job.imported,
             duplicates: job.duplicates,
+            linked: job.linked,
+            named: job.named,
             error: job.error,
           },
         })

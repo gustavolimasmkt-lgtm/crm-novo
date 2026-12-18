@@ -198,6 +198,8 @@ type HistoryJob = {
   imported: number;
   duplicates: number;
   sources: string[];
+  linked?: number;
+  named?: number;
   error: string | null;
 };
 
@@ -246,7 +248,9 @@ function HistoryImport({ id }: { id: string }) {
         <p className="text-[13px] text-ink-2">
           {job.error
             ? `A importação parou: ${job.error}`
-            : `Histórico importado: ${job.imported} mensagem(ns) nova(s), ${job.duplicates} já estavam no CRM.`}
+            : `Histórico importado: ${job.imported} mensagem(ns) nova(s), ${job.duplicates} já estavam no CRM.${
+                job.linked ? ` ${job.linked} conversa(s) ligada(s) ao contato e à negociação.` : ""
+              }${job.named ? ` ${job.named} contato(s) sem número ganharam o nome do WhatsApp.` : ""}`}
         </p>
       ) : (
         <Button
