@@ -22,6 +22,7 @@ export * from "./services/events.js";
 export * from "./services/flows.js";
 export * from "./services/history.js";
 export * from "./services/inactivity.js";
+export * from "./services/lid.js";
 export * from "./services/messages.js";
 export * from "./services/meta.js";
 export * from "./services/monitor.js";

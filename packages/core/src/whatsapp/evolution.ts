@@ -43,7 +43,14 @@ export interface EvolutionApi {
   checkNumbers(
     instanceName: string,
     numbers: string[],
-  ): Promise<{ number: string; exists: boolean; jid: string | null }[]>;
+  ): Promise<{ number: string; exists: boolean; jid: string | null; lid: string | null }[]>;
+  /**
+   * Contatos que a Evolution conhece desta instância: jid (número ou @lid), nome do WhatsApp e,
+   * quando a Evolution sabe, o jid do número por trás de um @lid.
+   */
+  findContacts(
+    instanceName: string,
+  ): Promise<{ jid: string; pushName: string | null; phoneJid: string | null }[]>;
   /** delay (ms): a Evolution mostra "digitando..." por esse tempo antes de enviar. */
   sendText(
     instanceName: string,
@@ -253,12 +260,32 @@ export function createEvolutionClient(opts: {
       const list = Array.isArray(r) ? r : [];
       return list.map((i) => {
         const o = i as Record<string, unknown>;
+        const jid = typeof o.jid === "string" ? o.jid : null;
         return {
           number: String(o.number ?? ""),
           exists: o.exists === true,
-          jid: typeof o.jid === "string" ? o.jid : null,
+          jid,
+          lid: toLid(o.lid) ?? (jid?.endsWith("@lid") ? jid : null),
         };
       });
+    },
+
+    async findContacts(instanceName) {
+      assertOwnedInstance(instanceName);
+      const r = await call("POST", `/chat/findContacts/${enc(instanceName)}`, { where: {} }, true);
+      const list = Array.isArray(r) ? r : [];
+      const out: { jid: string; pushName: string | null; phoneJid: string | null }[] = [];
+      for (const i of list) {
+        const o = (i ?? {}) as Record<string, unknown>;
+        const jid = typeof o.remoteJid === "string" ? o.remoteJid : typeof o.id === "string" ? o.id : null;
+        if (!jid) continue;
+        const name = [o.pushName, o.name, o.verifiedName].find((v) => typeof v === "string" && v.trim());
+        const phoneJid =
+          [o.remoteJidAlt, o.phoneNumber, o.pn, o.jid].map((v) => toPhoneJid(v)).find((v) => v !== null) ??
+          null;
+        out.push({ jid, pushName: typeof name === "string" ? name.trim() : null, phoneJid });
+      }
+      return out;
     },
 
     async sendText(instanceName, to, text, opts) {
@@ -377,6 +404,21 @@ export function formatPhone(phone: string | null | undefined): string {
     return `(${ddd}) ${rest.slice(0, rest.length - 4)}-${rest.slice(-4)}`;
   }
   return `+${d}`;
+}
+
+/** "123@lid" ou "123" (quando o campo é de lid) viram "123@lid". */
+function toLid(v: unknown): string | null {
+  if (typeof v !== "string" || !v) return null;
+  if (v.endsWith("@lid")) return v;
+  return /^\d{6,}$/.test(v) ? `${v}@lid` : null;
+}
+
+/** Jid do número ("5548...@s.whatsapp.net") a partir de um jid ou de só dígitos. */
+function toPhoneJid(v: unknown): string | null {
+  if (typeof v !== "string" || !v) return null;
+  if (v.endsWith("@s.whatsapp.net")) return v;
+  const d = v.replace(/\D/g, "");
+  return !v.includes("@") && d.length >= 10 && d.length <= 15 ? `${d}@s.whatsapp.net` : null;
 }
 
 /** Monta o destino para a Evolution: número puro para @s.whatsapp.net, jid completo para outros (@lid). */

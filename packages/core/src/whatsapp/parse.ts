@@ -53,6 +53,15 @@ function unwrap(m: Obj | undefined): Obj | undefined {
   return cur;
 }
 
+/** Nome do WhatsApp só se for nome mesmo: no histórico a Evolution às vezes manda o número ou o lid. */
+export function realName(v: string | null): string | null {
+  const t = v?.trim();
+  if (!t) return null;
+  // Só dígitos (número de telefone ou lid) ou "123@lid": não é nome.
+  if (/^[\d\s+().-]+$/.test(t) || /^\d+@/.test(t)) return null;
+  return t;
+}
+
 export function previewOf(type: MessageType, body: string | null): string {
   const label: Record<MessageType, string> = {
     text: "",
@@ -176,7 +185,7 @@ export function parseMessage(data: unknown): ParsedMessage | { skip: SkipReason 
     contactJid,
     phone,
     fromMe: key.fromMe === true,
-    pushName: str(d.pushName),
+    pushName: realName(str(d.pushName)),
     type,
     body,
     mediaMime,

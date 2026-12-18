@@ -16,7 +16,6 @@ import {
   normalizePhoneInput,
   parseMessage,
   prefetchRecentMedia,
-  transcribePendingAudio,
   processPendingEvents,
   refreshConnection,
   retryMessage,
@@ -24,6 +23,7 @@ import {
   setConnectionActive,
   setConversationStatus,
   startConversation,
+  transcribePendingAudio,
 } from "../src/index.js";
 import { type FakeEvolution, startFakeEvolution } from "../src/testing/fake-evolution.js";
 import { createMaster, db, resetDb } from "./helpers.js";

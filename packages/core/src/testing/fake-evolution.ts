@@ -34,6 +34,10 @@ export type FakeEvolution = {
   stuck: Set<string>;
   /** Mensagens guardadas pela Evolution por instância (o que /chat/findMessages devolve). */
   stored: Map<string, unknown[]>;
+  /** Contatos guardados por instância (o que /chat/findContacts devolve). */
+  contacts: Map<string, unknown[]>;
+  /** Número -> lid que a checagem de números devolve (quando a Evolution conhece o lid). */
+  lids: Map<string, string>;
   incoming(
     name: string,
     msg: {
@@ -254,8 +258,14 @@ export async function startFakeEvolution(
           number: n,
           exists: !withoutWhatsapp.has(n),
           jid: withoutWhatsapp.has(n) ? null : `${n}@s.whatsapp.net`,
+          ...(api.lids.has(n) ? { lid: api.lids.get(n) } : {}),
         })),
       );
+    }
+    name = m(/^\/chat\/findContacts\/(.+)$/);
+    if (req.method === "POST" && name) {
+      if (!instances.has(name)) return send(404, { status: 404 });
+      return send(200, api.contacts.get(name) ?? []);
     }
     name = m(/^\/chat\/findMessages\/(.+)$/);
     if (req.method === "POST" && name) {
@@ -343,6 +353,8 @@ export async function startFakeEvolution(
     deleteFails: false,
     stuck: new Set<string>(),
     stored: new Map<string, unknown[]>(),
+    contacts: new Map<string, unknown[]>(),
+    lids: new Map<string, string>(),
     async incoming(name, msg) {
       const id = msg.id ?? `IN${++seq}`;
       const message = msg.ad

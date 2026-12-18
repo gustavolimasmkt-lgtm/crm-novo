@@ -1,4 +1,5 @@
 import {
+  contacts,
   conversations,
   deals,
   evolutionLeftovers,
@@ -45,6 +46,8 @@ beforeEach(async () => {
   fake.calls.length = 0;
   for (const k of [...fake.instances.keys()]) if (k !== "GREENCAR") fake.instances.delete(k);
   fake.stored.clear();
+  fake.contacts.clear();
+  fake.lids.clear();
   fake.sent.length = 0;
 });
 
@@ -352,6 +355,125 @@ describe("importar histórico do WhatsApp", () => {
     await again.done;
     expect(again.job.imported).toBe(0);
     expect(await db.select().from(messages)).toHaveLength(3);
+  });
+});
+
+describe("histórico com @lid (sem número)", () => {
+  it("liga as conversas ao contato e à negociação de quem já estava no CRM", async () => {
+    const { adminActor, org } = await setup(1);
+    const c = await createConnection(db, evo, adminActor, org.id, { name: "Loja" }, BASE);
+    const inst = await instanceNameOf(c.id);
+    await fake.scan(inst, PHONE);
+    await refreshConnection(db, evo, adminActor, org.id, c.id);
+    const token = new URL(fake.instances.get(inst)?.webhook ?? "").searchParams.get("t") ?? "";
+
+    // Três clientes que já estavam no CRM (contato com número e negociação).
+    for (const [i, phone] of ["5548999990001", "5548999990002", "5548999990003"].entries())
+      await handleEvolutionWebhook(db, c.id, token, {
+        event: "messages.upsert",
+        instance: inst,
+        data: {
+          key: { id: `L${i}`, remoteJid: `${phone}@s.whatsapp.net`, fromMe: false },
+          pushName: ["Tiago", "Dai", "Rosa"][i],
+          message: { conversation: "oi" },
+        },
+      });
+    expect(await db.select().from(deals)).toHaveLength(3);
+    // A conversa antiga se perdeu (ex.: conexão excluída antes da correção): só ficam contato e negociação.
+    await db.delete(conversations);
+
+    const lidRec = (id: string, lid: string, text: string, extra: Record<string, unknown> = {}) => ({
+      key: { id, fromMe: false, remoteJid: `${lid}@lid`, ...extra },
+      pushName: lid,
+      message: { conversation: text },
+      messageTimestamp: 1_765_000_000,
+    });
+    fake.stored.set(inst, [
+      // 1) Evolution sabe o lid desse número (checagem de números).
+      lidRec("H1", "111111111111111", "Quero o Corolla"),
+      // 2) Uma das mensagens já traz o número junto do lid.
+      lidRec("H2", "222222222222222", "Manda os dados", {
+        remoteJidAlt: "5548999990002@s.whatsapp.net",
+      }),
+      lidRec("H3", "222222222222222", "Segue"),
+      // 3) Ninguém sabe o número, mas a Evolution sabe o nome.
+      lidRec("H4", "333333333333333", "Qual o valor?"),
+    ]);
+    fake.lids.set("5548999990001", "111111111111111@lid");
+    fake.contacts.set(inst, [{ remoteJid: "333333333333333@lid", pushName: "Desconhecido da Silva" }]);
+
+    const { job, done } = await startHistoryImport(db, evo, adminActor, org.id, c.id);
+    await done;
+    expect(job).toMatchObject({ error: null, imported: 4, linked: 1, named: 1 });
+
+    const all = await db.select().from(contacts);
+    // Lid 1 e 2 juntaram nos contatos do número; o 3 continua lid, mas com nome.
+    expect(all.filter((x) => x.waJid.endsWith("@lid")).map((x) => x.pushName)).toEqual([
+      "Desconhecido da Silva",
+    ]);
+    const tiago = all.find((x) => x.phone === "5548999990001");
+    const dai = all.find((x) => x.phone === "5548999990002");
+    expect(tiago?.pushName).toBe("Tiago");
+    const convs = await db.select().from(conversations);
+    const byContact = (id?: string) => convs.find((x) => x.contactId === id);
+    const tiagoMsgs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, byContact(tiago?.id)?.id ?? ""));
+    expect(tiagoMsgs.map((m) => m.externalId)).toEqual(["H1"]);
+    const daiMsgs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, byContact(dai?.id)?.id ?? ""));
+    expect(daiMsgs.map((m) => m.externalId).sort()).toEqual(["H2", "H3"]);
+    // Negociações continuam nos contatos do número (e agora têm conversa).
+    const ds = await db.select().from(deals);
+    expect(
+      ds.every(
+        (d) =>
+          convs.some((x) => x.contactId === d.contactId) ||
+          d.contactId === all.find((x) => x.phone === "5548999990003")?.id,
+      ),
+    ).toBe(true);
+    expect(convs).toHaveLength(3);
+  });
+
+  it("mensagem nova com lid e número junta a conversa do histórico no contato do número", async () => {
+    const { adminActor, org } = await setup(1);
+    const c = await createConnection(db, evo, adminActor, org.id, { name: "Loja" }, BASE);
+    const inst = await instanceNameOf(c.id);
+    await fake.scan(inst, PHONE);
+    await refreshConnection(db, evo, adminActor, org.id, c.id);
+    const token = new URL(fake.instances.get(inst)?.webhook ?? "").searchParams.get("t") ?? "";
+    fake.stored.set(inst, [
+      {
+        key: { id: "H9", fromMe: false, remoteJid: "444444444444444@lid" },
+        pushName: "444444444444444",
+        message: { conversation: "antiga" },
+        messageTimestamp: 1_765_000_000,
+      },
+    ]);
+    await (await startHistoryImport(db, evo, adminActor, org.id, c.id)).done;
+    expect((await db.select().from(contacts)).map((x) => x.waJid)).toEqual(["444444444444444@lid"]);
+
+    await handleEvolutionWebhook(db, c.id, token, {
+      event: "messages.upsert",
+      instance: inst,
+      data: {
+        key: {
+          id: "N9",
+          fromMe: false,
+          remoteJid: "444444444444444@lid",
+          remoteJidAlt: "5548999990004@s.whatsapp.net",
+        },
+        pushName: "Joana",
+        message: { conversation: "voltei" },
+      },
+    });
+    const cs = await db.select().from(contacts);
+    expect(cs.map((x) => [x.waJid, x.pushName])).toEqual([["5548999990004@s.whatsapp.net", "Joana"]]);
+    const ms = await db.select().from(messages);
+    expect(new Set(ms.map((m) => m.conversationId)).size).toBe(1);
   });
 });
 
