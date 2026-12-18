@@ -76,7 +76,9 @@ test("conexão de WhatsApp: cria, lê QR, conecta, respeita limite, desconecta e
   });
   await fetch(`${FAKE}/__test/history-latest`, {
     method: "POST",
-    body: JSON.stringify({ records: [msg(`H1${tag}`, "Oi", 1765000000), msg(`H2${tag}`, "Ainda tem?", 1765000100)] }),
+    body: JSON.stringify({
+      records: [msg(`H1${tag}`, "Oi", 1765000000), msg(`H2${tag}`, "Ainda tem?", 1765000100)],
+    }),
   });
   await row.getByRole("button", { name: "Importar histórico do WhatsApp" }).click();
   await expect(row.getByText("Histórico importado: 2 mensagem(ns) nova(s)", { exact: false })).toBeVisible({

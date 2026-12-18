@@ -125,7 +125,7 @@ export function Shell({
       href={n.href}
       className={cx(
         "flex h-9 items-center gap-3 rounded-lg px-3 text-[15px] transition-colors",
-        isActive(n.href) ? "bg-accent text-white" : "text-ink hover:bg-fill",
+        isActive(n.href) ? "bg-fill font-medium text-ink [&_svg]:text-accent" : "text-ink hover:bg-fill",
       )}
     >
       <NavIcon icon={n.icon} />
@@ -150,8 +150,8 @@ export function Shell({
                   onClick={() => toggleGroup(g.id)}
                   aria-expanded={isOpen}
                   className={cx(
-                    "flex h-8 w-full items-center gap-2 rounded-lg px-3 text-[12px] font-semibold uppercase tracking-wide hover:bg-fill",
-                    g.id === activeGroup ? "text-accent" : "text-ink-3",
+                    "flex h-8 w-full items-center gap-2 rounded-lg px-3 text-[13px] font-medium hover:bg-fill",
+                    g.id === activeGroup ? "text-ink-2" : "text-ink-3",
                   )}
                 >
                   <span className="flex-1 text-left">{g.label}</span>
@@ -238,9 +238,7 @@ export function Shell({
           <div className="relative max-h-[80dvh] w-full overflow-y-auto rounded-t-[22px] bg-surface p-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             {groups.map((g) => (
               <div key={g.id} className="mb-1">
-                <p className="px-3 pt-2 pb-1 text-[12px] font-semibold uppercase tracking-wide text-ink-3">
-                  {g.label}
-                </p>
+                <p className="px-3 pt-2 pb-1 text-[13px] font-medium text-ink-3">{g.label}</p>
                 <div className="grid grid-cols-2 gap-1">
                   {g.items.map((n) => (
                     <Link
@@ -286,9 +284,7 @@ function OrgSwitcher({ org, orgs, compact }: { org: Org; orgs: Org[]; compact?: 
       </button>
       {open && orgs.length > 1 && (
         <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-xl bg-surface p-1 shadow-float">
-          <p className="px-3 pb-1 pt-2 text-[12px] font-medium uppercase tracking-wide text-ink-3">
-            Trocar de empresa
-          </p>
+          <p className="px-3 pb-1 pt-2 text-[13px] font-medium text-ink-3">Trocar de empresa</p>
           {orgs.map((o) => (
             <form key={o.id} action={switchOrgAction}>
               <input type="hidden" name="organizationId" value={o.id} />

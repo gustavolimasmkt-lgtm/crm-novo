@@ -17,7 +17,7 @@ export function InviteForm({ canInviteAdmin }: { canInviteAdmin: boolean }) {
   const formRef = useRef<HTMLFormElement>(null);
   return (
     <aside>
-      <h2 className="mb-2 px-4 text-[13px] font-medium uppercase tracking-wide text-ink-3">Convidar</h2>
+      <h2 className="mb-2 px-4 text-[13px] font-medium text-ink-2">Convidar</h2>
       <form ref={formRef} action={action} className="space-y-4 rounded-[var(--radius-card)] bg-surface p-5">
         <Field label="E-mail">
           <Input name="email" type="email" required placeholder="pessoa@empresa.com" />

@@ -319,7 +319,7 @@ function EditContact({
       </form>
 
       <section>
-        <h3 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-ink-3">Conversas</h3>
+        <h3 className="mb-2 text-[13px] font-medium text-ink-2">Conversas</h3>
         {c.conversations.length === 0 ? (
           <p className="text-[14px] text-ink-2">Nenhuma conversa ainda.</p>
         ) : (

@@ -46,9 +46,7 @@ export function DealSchedule({ conversationId }: { conversationId: string | null
   if (!conversationId)
     return (
       <section className="rounded-[var(--radius-card)] bg-surface p-4 text-[14px] text-ink-2">
-        <h3 className="mb-1 text-[13px] font-medium uppercase tracking-wide text-ink-3">
-          Mensagens agendadas
-        </h3>
+        <h3 className="mb-1 text-[13px] font-medium text-ink-2">Mensagens agendadas</h3>
         Esse cliente ainda não tem conversa no WhatsApp. Comece pela tela Conversas.
       </section>
     );
@@ -75,7 +73,7 @@ export function DealSchedule({ conversationId }: { conversationId: string | null
       className="space-y-3 rounded-[var(--radius-card)] bg-surface p-4"
       data-testid="agendar-negociacao"
     >
-      <h3 className="text-[13px] font-medium uppercase tracking-wide text-ink-3">Mensagens agendadas</h3>
+      <h3 className="text-[13px] font-medium text-ink-2">Mensagens agendadas</h3>
       {items.length > 0 && (
         <ul className="space-y-1.5">
           {items.map((i) => (

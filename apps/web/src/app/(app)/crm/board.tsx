@@ -917,7 +917,7 @@ function TagSection({
       className="rounded-[var(--radius-card)] bg-surface p-4"
       data-testid={dispatch ? "listas-disparo" : "etiquetas"}
     >
-      <h3 className="mb-1 flex items-center gap-1.5 text-[13px] font-medium uppercase tracking-wide text-ink-3">
+      <h3 className="mb-1 flex items-center gap-1.5 text-[13px] font-medium text-ink-2">
         {dispatch && <Send size={13} />} {title}
       </h3>
       {dispatch && (
@@ -1167,9 +1167,7 @@ export function DealPanel({
               </div>
 
               <section className="rounded-[var(--radius-card)] bg-surface p-4">
-                <h3 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-ink-3">
-                  Qualificação do lead
-                </h3>
+                <h3 className="mb-2 text-[13px] font-medium text-ink-2">Qualificação do lead</h3>
                 <QualifyButtons
                   dealId={d.id}
                   value={d.qualification}
@@ -1186,7 +1184,7 @@ export function DealPanel({
                   className="rounded-[var(--radius-card)] bg-surface px-4 py-3 text-[14px]"
                   data-testid="anuncio-negociacao"
                 >
-                  <p className="text-[12px] font-medium uppercase tracking-wide text-ink-3">
+                  <p className="text-[12px] font-medium text-ink-2">
                     Veio de anúncio
                     {d.adApp
                       ? ` · ${d.adApp === "instagram" ? "Instagram" : d.adApp === "facebook" ? "Facebook" : d.adApp}`
@@ -1308,9 +1306,7 @@ export function DealPanel({
 
               {d.extra && Object.keys(d.extra).length > 0 && (
                 <section className="rounded-[var(--radius-card)] bg-surface p-4">
-                  <h3 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-ink-3">
-                    Campos importados
-                  </h3>
+                  <h3 className="mb-2 text-[13px] font-medium text-ink-2">Campos importados</h3>
                   <dl className="space-y-1.5 text-[14px]">
                     {Object.entries(d.extra).map(([k, v]) => (
                       <div key={k} className="flex gap-2">
@@ -1323,7 +1319,7 @@ export function DealPanel({
               )}
 
               <section className="rounded-[var(--radius-card)] bg-surface p-4">
-                <h3 className="mb-2 text-[13px] font-medium uppercase tracking-wide text-ink-3">Histórico</h3>
+                <h3 className="mb-2 text-[13px] font-medium text-ink-2">Histórico</h3>
                 <form
                   className="mb-3 flex gap-2"
                   onSubmit={async (e) => {

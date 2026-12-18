@@ -54,7 +54,8 @@ test("fluxo da Fase 0: master cria empresa, admin aceita convite, convida vended
   await expect(page.getByText(`Loja ${tag}`)).toBeVisible();
   await page.getByLabel("Crie uma senha").fill("Admin12345");
   await page.getByRole("button", { name: "Aceitar e entrar" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Admin");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Início");
+  await expect(page.getByText(/· Administrador$/)).toBeVisible();
 
   // Admin convida vendedor
   await page.goto("/equipe");
@@ -72,7 +73,8 @@ test("fluxo da Fase 0: master cria empresa, admin aceita convite, convida vended
   await p2.getByLabel("Seu nome").fill("Vendedor Teste");
   await p2.getByLabel("Crie uma senha").fill("Venda12345");
   await p2.getByRole("button", { name: "Aceitar e entrar" }).click();
-  await expect(p2.getByRole("heading", { level: 1 })).toContainText("Vendedor");
+  await expect(p2.getByRole("heading", { level: 1 })).toHaveText("Início");
+  await expect(p2.getByText(/· Vendedor$/)).toBeVisible();
   await expect(p2.getByRole("link", { name: "Equipe" })).toHaveCount(0);
   await p2.goto("/equipe");
   await expect(p2).toHaveURL(/sem-permissao/);

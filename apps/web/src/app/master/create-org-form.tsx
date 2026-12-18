@@ -9,7 +9,7 @@ export function CreateOrgForm() {
   const [state, action, pending] = useActionState(createOrganizationAction, {});
   return (
     <aside>
-      <h2 className="mb-2 px-4 text-[13px] font-medium uppercase tracking-wide text-ink-3">Nova empresa</h2>
+      <h2 className="mb-2 px-4 text-[13px] font-medium text-ink-2">Nova empresa</h2>
       <form action={action} className="space-y-4 rounded-[var(--radius-card)] bg-surface p-5">
         <Field label="Nome da empresa">
           <Input name="name" required placeholder="Ex.: VitóriaMotors" />

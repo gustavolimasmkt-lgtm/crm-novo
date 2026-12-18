@@ -82,7 +82,7 @@ export function InactivityRules({ pipelines, rules }: { pipelines: Pipeline[]; r
   return (
     <section className="mt-8 space-y-4" data-testid="inatividade">
       <div>
-        <h2 className="text-[13px] font-medium uppercase tracking-wide text-ink-3">Mover por inatividade</h2>
+        <h2 className="text-[13px] font-medium text-ink-2">Mover por inatividade</h2>
         <p className="mt-1 text-[14px] text-ink-2">
           Move sozinho a negociação parada: sem mensagem do cliente e sem mudar de etapa há X dias. O
           movimento fica no histórico e dispara os fluxos da etapa de destino.

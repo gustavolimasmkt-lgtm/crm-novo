@@ -238,15 +238,11 @@ function ConversationsPreview() {
             ["Origem", "Anúncio · SUV 2021"],
           ]}
         />
-        <p className="mb-2 mt-5 px-1 text-[12px] font-medium uppercase tracking-wide text-ink-3">
-          Resumo da IA
-        </p>
+        <p className="mb-2 mt-5 px-1 text-[12px] font-medium text-ink-2">Resumo da IA</p>
         <p className="rounded-xl bg-surface p-3 text-[13px] leading-relaxed text-ink-2">
           Quer SUV compacto, financiado, com carro na troca. Aguardando simulação.
         </p>
-        <p className="mb-2 mt-5 px-1 text-[12px] font-medium uppercase tracking-wide text-ink-3">
-          Próximo passo
-        </p>
+        <p className="mb-2 mt-5 px-1 text-[12px] font-medium text-ink-2">Próximo passo</p>
         <div className="flex items-center gap-2 rounded-xl bg-surface p-3 text-[13px]">
           <Clock size={15} className="text-warn" /> Enviar simulação · hoje 14:00
         </div>
@@ -312,7 +308,7 @@ function KanbanPreview({ onOpen }: { onOpen: () => void }) {
       ) : (
         <div className="overflow-hidden rounded-[18px] bg-surface">
           <table className="w-full text-left text-[14px]">
-            <thead className="text-[12px] uppercase tracking-wide text-ink-3">
+            <thead className="text-[12px] font-medium text-ink-3">
               <tr className="border-b border-separator">
                 <th className="px-4 py-3 font-medium">Negociação</th>
                 <th className="hidden px-4 py-3 font-medium sm:table-cell">Etapa</th>
@@ -443,7 +439,7 @@ function DealPreview() {
 
       <div className="space-y-6">
         <section>
-          <p className="mb-2 px-1 text-[12px] font-medium uppercase tracking-wide text-ink-3">Informações</p>
+          <p className="mb-2 px-1 text-[12px] font-medium text-ink-2">Informações</p>
           <InfoGroup
             rows={[
               ["Fonte", "Meta Ads"],
@@ -454,9 +450,7 @@ function DealPreview() {
           />
         </section>
         <section>
-          <p className="mb-2 px-1 text-[12px] font-medium uppercase tracking-wide text-ink-3">
-            Agenda e tarefas
-          </p>
+          <p className="mb-2 px-1 text-[12px] font-medium text-ink-2">Agenda e tarefas</p>
           <div className="divide-y divide-separator overflow-hidden rounded-xl bg-surface">
             {[
               [<Calendar key="c" size={16} className="text-warn" />, "Visita na loja", "sáb. 10:00"],

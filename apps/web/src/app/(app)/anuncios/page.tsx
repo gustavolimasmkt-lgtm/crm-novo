@@ -63,7 +63,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         <div className="overflow-x-auto">
           <table className="w-full min-w-[960px] text-[14px]">
             <thead>
-              <tr className="text-left text-[12px] uppercase tracking-wide text-ink-3">
+              <tr className="text-left text-[12px] font-medium text-ink-3">
                 <th className="px-4 py-2 font-medium">Nome</th>
                 {cols(r.hasSpend).map((c) => (
                   <th key={c} className="px-2 py-2 text-right font-medium last:pr-4">

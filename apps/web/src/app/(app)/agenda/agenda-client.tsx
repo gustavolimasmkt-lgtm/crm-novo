@@ -121,7 +121,7 @@ export function AgendaClient({
       ) : (
         [...groups.entries()].map(([k, list]) => (
           <section key={k}>
-            <h2 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-ink-3">
+            <h2 className="mb-2 px-1 text-[13px] font-medium text-ink-2">
               {k === todayIso ? "Hoje · " : ""}
               {dayFmt.format(new Date(list[0]?.startsAt ?? k))}
             </h2>

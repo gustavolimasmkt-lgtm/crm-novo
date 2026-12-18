@@ -215,7 +215,7 @@ export function DealList({
       <button
         type="button"
         onClick={() => sortBy(k)}
-        className={cx("inline-flex items-center gap-1 uppercase tracking-wide", f.ordem === k && "text-ink")}
+        className={cx("inline-flex items-center gap-1", f.ordem === k && "text-ink")}
       >
         {children}
         {f.ordem === k && (f.dir === "desc" ? <ArrowDown size={12} /> : <ArrowUp size={12} />)}
@@ -356,7 +356,7 @@ export function DealList({
       <div className="overflow-x-auto rounded-[var(--radius-card)] bg-surface">
         <table className="block w-full text-[14px] md:table md:min-w-[980px]">
           <thead className="block md:table-header-group">
-            <tr className="flex items-center border-b border-separator text-left text-[12px] uppercase tracking-wide text-ink-3 md:table-row">
+            <tr className="flex items-center border-b border-separator text-left text-[12px] font-medium text-ink-3 md:table-row">
               <th className="flex items-center gap-2 px-3 py-2 md:table-cell md:w-10">
                 <input
                   type="checkbox"

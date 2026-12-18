@@ -199,9 +199,7 @@ export function Settings({
 
       <aside className="space-y-8">
         <section>
-          <h2 className="mb-1 px-1 text-[13px] font-medium uppercase tracking-wide text-ink-3">
-            Etiquetas e listas de disparo
-          </h2>
+          <h2 className="mb-1 px-1 text-[13px] font-medium text-ink-2">Etiquetas e listas de disparo</h2>
           <Link
             href="/etiquetas"
             className="flex items-center justify-between rounded-[var(--radius-card)] bg-surface px-4 py-3 text-[15px] hover:bg-fill/60"
@@ -216,9 +214,7 @@ export function Settings({
         </section>
 
         <section>
-          <h2 className="mb-2 px-1 text-[13px] font-medium uppercase tracking-wide text-ink-3">
-            Fontes de lead
-          </h2>
+          <h2 className="mb-2 px-1 text-[13px] font-medium text-ink-2">Fontes de lead</h2>
           <div className="divide-y divide-separator overflow-hidden rounded-[var(--radius-card)] bg-surface">
             {sources.map((s) => (
               <div key={s.id} className="flex items-center gap-2 px-3 py-2">

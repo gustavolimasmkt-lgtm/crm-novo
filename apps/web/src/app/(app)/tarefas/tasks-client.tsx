@@ -114,7 +114,7 @@ export function TasksClient({
             <section key={g.title}>
               <h2
                 className={cx(
-                  "mb-2 px-1 text-[13px] font-medium uppercase tracking-wide",
+                  "mb-2 px-1 text-[13px] font-medium",
                   g.tone === "danger" ? "text-danger" : "text-ink-3",
                 )}
               >

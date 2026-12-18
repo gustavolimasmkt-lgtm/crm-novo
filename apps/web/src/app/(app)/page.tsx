@@ -12,6 +12,14 @@ export const dynamic = "force-dynamic";
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 100)}%`);
 const money = (cents: number) => brl.format(cents / 100);
+/** Período escolhido, por extenso, embaixo do título. */
+const PERIOD_TITLES: Record<string, string> = {
+  hoje: "Hoje",
+  "7d": "Últimos 7 dias",
+  "30d": "Últimos 30 dias",
+  mes: "Este mês",
+  "mes-passado": "Mês passado",
+};
 
 function duration(seconds: number | null) {
   if (seconds == null) return "–";
@@ -39,10 +47,6 @@ export default async function Home({
     ctx.organization.id,
     g.manager ? g.userId : ctx.user.id,
   );
-  const hour = Number(
-    new Intl.DateTimeFormat("pt-BR", { hour: "numeric", timeZone: "America/Sao_Paulo" }).format(new Date()),
-  );
-  const greeting = hour < 12 ? "Bom dia" : hour < 18 ? "Boa tarde" : "Boa noite";
   const scope = g.manager
     ? g.userId
       ? people.find((p) => p.id === g.userId)?.name
@@ -59,8 +63,8 @@ export default async function Home({
   return (
     <>
       <PageHeader
-        title={`${greeting}, ${ctx.user.name.split(" ")[0]}`}
-        subtitle={`${ctx.organization.name} · ${ctx.user.isMaster && !ctx.role ? "Master" : ROLE_LABELS[ctx.role ?? "seller"]}`}
+        title="Início"
+        subtitle={`${PERIOD_TITLES[g.period] ?? "Período"} · ${ctx.organization.name} · ${ctx.user.isMaster && !ctx.role ? "Master" : ROLE_LABELS[ctx.role ?? "seller"]}`}
       />
       {sp["sem-permissao"] && (
         <p className="mb-6 rounded-xl bg-warn-soft px-4 py-3 text-[14px] text-warn">
@@ -193,6 +197,7 @@ export default async function Home({
               {g.funnel.map((f) => (
                 <Bar
                   key={f.name}
+                  color={f.color}
                   label={f.name}
                   value={f.count}
                   max={maxFunnel}
@@ -226,7 +231,7 @@ export default async function Home({
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px] text-[14px]">
               <thead>
-                <tr className="text-left text-[12px] uppercase tracking-wide text-ink-3">
+                <tr className="text-left text-[12px] font-medium text-ink-3">
                   <th className="px-4 py-2 font-medium">Pessoa</th>
                   <th className="px-2 py-2 text-right font-medium">Leads</th>
                   <th className="px-2 py-2 text-right font-medium">Visitas</th>
@@ -333,17 +338,36 @@ function Panel({
   );
 }
 
-function Bar({ label, value, max, right }: { label: string; value: number; max: number; right: string }) {
+/** Barra de proporção. color: cor da etapa do funil (a mesma bolinha do quadro); sem cor, o destaque. */
+function Bar({
+  label,
+  value,
+  max,
+  right,
+  color,
+}: {
+  label: string;
+  value: number;
+  max: number;
+  right: string;
+  color?: string | null;
+}) {
   return (
     <li title={`${label}: ${right}`}>
       <div className="mb-1 flex items-baseline justify-between gap-3 text-[14px]">
-        <span className="truncate">{label}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {color && <span className="size-2 shrink-0 rounded-full" style={{ background: color }} />}
+          <span className="truncate">{label}</span>
+        </span>
         <span className="shrink-0 tabular-nums text-ink-2">{right}</span>
       </div>
       <div className="h-2 rounded-full bg-fill">
         <div
-          className="h-2 rounded-full bg-accent"
-          style={{ width: `${value ? Math.max(2, (value / max) * 100) : 0}%` }}
+          className={cx("h-2 rounded-full", !color && "bg-accent")}
+          style={{
+            width: `${value ? Math.max(2, (value / max) * 100) : 0}%`,
+            ...(color ? { background: color } : {}),
+          }}
         />
       </div>
     </li>

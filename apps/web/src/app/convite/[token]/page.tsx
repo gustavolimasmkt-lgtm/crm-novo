@@ -29,7 +29,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
         ) : (
           <>
             <div className="mb-6 text-center">
-              <p className="text-[13px] font-medium uppercase tracking-wide text-ink-3">Convite</p>
+              <p className="text-[13px] font-medium text-ink-2">Convite</p>
               <h1 className="title-2 mt-1">{data.organizationName}</h1>
               <p className="mt-1 text-[15px] text-ink-2">
                 Você foi convidado como{" "}

@@ -83,9 +83,7 @@ export function GroupedList({
 }) {
   return (
     <section className="mb-8">
-      {title && (
-        <h2 className="mb-2 px-4 text-[13px] font-medium uppercase tracking-wide text-ink-3">{title}</h2>
-      )}
+      {title && <h2 className="mb-2 px-4 text-[13px] font-medium text-ink-2">{title}</h2>}
       <div className="divide-y divide-separator overflow-hidden rounded-[var(--radius-card)] bg-surface">
         {children}
       </div>
