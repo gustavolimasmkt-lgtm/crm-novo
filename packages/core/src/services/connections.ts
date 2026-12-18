@@ -14,7 +14,7 @@ import {
   webhookEvents,
   whatsappConnections,
 } from "@crm/db";
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { newToken, sha256 } from "../auth/crypto.js";
 import { type Actor, can } from "../auth/permissions.js";
@@ -85,7 +85,11 @@ function view(c: typeof whatsappConnections.$inferSelect): ConnectionView {
 
 async function getOwned(db: Database, organizationId: string, id: string) {
   const c = await db.query.whatsappConnections.findFirst({
-    where: and(eq(whatsappConnections.id, id), eq(whatsappConnections.organizationId, organizationId)),
+    where: and(
+      eq(whatsappConnections.id, id),
+      eq(whatsappConnections.organizationId, organizationId),
+      isNull(whatsappConnections.deletedAt),
+    ),
   });
   if (!c) throw new AppError("not_found", "Conexão não encontrada.");
   return c;
@@ -110,7 +114,7 @@ export async function listConnections(db: Database, actor: Actor, organizationId
   const rows = await db
     .select()
     .from(whatsappConnections)
-    .where(eq(whatsappConnections.organizationId, organizationId))
+    .where(and(eq(whatsappConnections.organizationId, organizationId), isNull(whatsappConnections.deletedAt)))
     .orderBy(asc(whatsappConnections.createdAt));
   return { connections: rows.map(view), limit: org?.limits.whatsappConnections ?? 0 };
 }
@@ -134,7 +138,9 @@ export async function createConnection(
   const [{ n } = { n: 0 }] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(whatsappConnections)
-    .where(eq(whatsappConnections.organizationId, organizationId));
+    .where(
+      and(eq(whatsappConnections.organizationId, organizationId), isNull(whatsappConnections.deletedAt)),
+    );
   if (n >= org.limits.whatsappConnections) {
     throw new AppError(
       "limit",
@@ -275,9 +281,10 @@ export async function disconnectConnection(
 }
 
 /**
- * Exclui a conexão. Se a Evolution recusar apagar a instância (a v2 falha com "Connection Closed"
- * quando o WhatsApp está travado reconectando), a conexão sai do CRM mesmo assim e a instância
- * fica na fila de limpeza: o servidor tenta apagar de novo de tempos em tempos.
+ * Exclui a conexão. Ela some da tela e para de funcionar, mas as conversas e mensagens ficam: a linha
+ * é só arquivada (apagar levava junto todo o histórico). Conexão nova do mesmo número puxa essas
+ * conversas. Se a Evolution recusar apagar a instância (a v2 falha com "Connection Closed" quando o
+ * WhatsApp está travado reconectando), a instância fica na fila de limpeza.
  */
 export async function deleteConnection(
   db: Database,
@@ -303,7 +310,20 @@ export async function deleteConnection(
         .insert(evolutionLeftovers)
         .values({ instanceName: c.instanceName, lastError })
         .onConflictDoNothing();
-    await tx.delete(whatsappConnections).where(eq(whatsappConnections.id, c.id));
+    await tx
+      .update(whatsappConnections)
+      .set({
+        deletedAt: new Date(),
+        active: false,
+        status: "close",
+        qrCode: null,
+        qrUpdatedAt: null,
+        downSince: null,
+        downAlertedAt: null,
+        checkFailedSince: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(whatsappConnections.id, c.id));
   });
   await audit(db, organizationId, actor.userId, "connection.deleted", c.id, {
     name: c.name,
@@ -312,14 +332,19 @@ export async function deleteConnection(
   return { pendingInEvolution };
 }
 
+/** Quanto tempo a instância recusada fica na Evolution antes de tentar apagar de novo. */
+export const LEFTOVER_GRACE_MS = 7 * 24 * 3_600_000;
+
 /**
  * Tenta apagar de novo as instâncias que a Evolution recusou ao excluir a conexão.
  * Some da fila quando apagar (ou se a instância já não existir mais).
  */
 export async function cleanupEvolutionLeftovers(db: Database, evo: EvolutionApi, limit = 10) {
+  // Espera uma semana: a instância antiga ainda guarda o histórico na Evolution e dá para importar.
   const rows = await db
     .select()
     .from(evolutionLeftovers)
+    .where(lt(evolutionLeftovers.createdAt, new Date(Date.now() - LEFTOVER_GRACE_MS)))
     .orderBy(asc(evolutionLeftovers.attempts), asc(evolutionLeftovers.createdAt))
     .limit(limit);
   let removed = 0;
@@ -328,7 +353,9 @@ export async function cleanupEvolutionLeftovers(db: Database, evo: EvolutionApi,
     const [inUse] = await db
       .select({ id: whatsappConnections.id })
       .from(whatsappConnections)
-      .where(eq(whatsappConnections.instanceName, r.instanceName));
+      .where(
+        and(eq(whatsappConnections.instanceName, r.instanceName), isNull(whatsappConnections.deletedAt)),
+      );
     if (inUse) {
       await db.delete(evolutionLeftovers).where(eq(evolutionLeftovers.instanceName, r.instanceName));
       continue;
@@ -389,7 +416,7 @@ export async function handleEvolutionWebhook(
 ): Promise<{ status: 200 | 401 | 404; stored: boolean }> {
   if (!/^[0-9a-f-]{36}$/i.test(connectionId) || !token) return { status: 401, stored: false };
   const c = await db.query.whatsappConnections.findFirst({ where: eq(whatsappConnections.id, connectionId) });
-  if (!c) return { status: 404, stored: false };
+  if (!c || c.deletedAt) return { status: 404, stored: false };
   if (!tokenMatches(token, c.webhookTokenHash)) return { status: 401, stored: false };
 
   const p = (payload ?? {}) as Record<string, unknown>;
@@ -440,6 +467,11 @@ export async function handleEvolutionWebhook(
       if (state !== c.status && (state === "open" || c.status === "open")) {
         await audit(db, c.organizationId, null, `connection.${state}`, c.id);
       }
+      // Conectou pelo aviso da Evolution (antes da tela consultar): também puxa as conversas da antiga.
+      if (state === "open" && c.status !== "open")
+        await absorbSamePhoneConnections(db, c.organizationId, c.id).catch((e) =>
+          console.error("[conexão] absorver conexão antiga:", (e as Error)?.message),
+        );
     }
     if (ev)
       await db

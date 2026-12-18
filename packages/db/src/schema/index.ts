@@ -252,6 +252,11 @@ export const whatsappConnections = pgTable(
     downAlertedAt: timestamp("down_alerted_at", { withTimezone: true }),
     checkFailedSince: timestamp("check_failed_since", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    /**
+     * Excluída pela tela: some da lista e para de funcionar, mas a linha fica para as conversas e
+     * mensagens não serem apagadas junto. Conexão nova do mesmo número puxa as conversas dela.
+     */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -851,7 +856,7 @@ export const notificationOutbox = pgTable(
 
 export type ConnectionStatus = (typeof connectionStatusEnum.enumValues)[number];
 
-export const schemaVersion = 24 as const;
+export const schemaVersion = 25 as const;
 export type Role = (typeof roleEnum.enumValues)[number];
 export const ROLE_LABELS: Record<Role, string> = {
   admin: "Administrador",

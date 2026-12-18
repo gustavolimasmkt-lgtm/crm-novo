@@ -32,6 +32,8 @@ export type FakeEvolution = {
   deleteFails: boolean;
   /** Instâncias travadas "reconectando": a Evolution recusa apagar só estas. */
   stuck: Set<string>;
+  /** Mensagens guardadas pela Evolution por instância (o que /chat/findMessages devolve). */
+  stored: Map<string, unknown[]>;
   incoming(
     name: string,
     msg: {
@@ -122,6 +124,14 @@ export async function startFakeEvolution(
       if (i) i.state = "close";
       if (u.searchParams.get("webhook") === "1")
         await notify(latest, "connection.update", { instance: latest, state: "close" });
+      return send(200, { ok: true, instance: latest });
+    }
+    // Histórico guardado na Evolution para a última instância do CRM (o que findMessages devolve).
+    if (req.method === "POST" && path === "/__test/history-latest") {
+      const latest = [...instances.keys()].filter((n) => n.startsWith("crm_")).at(-1);
+      if (!latest) return send(404, { error: "nenhuma instância do CRM" });
+      const b = ((await body(req)) ?? {}) as { records?: unknown[] };
+      api.stored.set(latest, b.records ?? []);
       return send(200, { ok: true, instance: latest });
     }
     // Trava a última conexão "reconectando": a Evolution passa a recusar apagar a instância.
@@ -247,6 +257,22 @@ export async function startFakeEvolution(
         })),
       );
     }
+    name = m(/^\/chat\/findMessages\/(.+)$/);
+    if (req.method === "POST" && name) {
+      if (!instances.has(name)) return send(404, { status: 404 });
+      const b = ((await body(req)) ?? {}) as { page?: number; offset?: number };
+      const all = api.stored.get(name) ?? [];
+      const per = b.offset ?? 50;
+      const page = b.page ?? 1;
+      return send(200, {
+        messages: {
+          total: all.length,
+          pages: Math.max(1, Math.ceil(all.length / per)),
+          currentPage: page,
+          records: all.slice((page - 1) * per, page * per),
+        },
+      });
+    }
     const chatM = path.match(/^\/chat\/(updateMessage|deleteMessageForEveryone)\/(.+)$/);
     if (chatM && (req.method === "POST" || req.method === "DELETE")) {
       const b = ((await body(req)) ?? {}) as Record<string, unknown>;
@@ -316,6 +342,7 @@ export async function startFakeEvolution(
     mediaExpired: false,
     deleteFails: false,
     stuck: new Set<string>(),
+    stored: new Map<string, unknown[]>(),
     async incoming(name, msg) {
       const id = msg.id ?? `IN${++seq}`;
       const message = msg.ad

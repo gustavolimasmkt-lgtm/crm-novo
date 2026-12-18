@@ -169,6 +169,13 @@
       "when": 1796636105121,
       "tag": "0023_instancia_pendente",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1797633920053,
+      "tag": "0024_conexao_arquivada",
+      "breakpoints": true
     }
   ]
 }

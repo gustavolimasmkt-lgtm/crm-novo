@@ -68,6 +68,15 @@ export interface EvolutionApi {
   /** Apaga para todos uma mensagem enviada por nós. */
   deleteForEveryone(instanceName: string, remoteJid: string, externalId: string): Promise<void>;
   sendAudio(instanceName: string, to: string, base64: string): Promise<SentMessage>;
+  /**
+   * Mensagens que a Evolution guardou desta instância (inclui o histórico que o celular manda ao
+   * conectar, quando a Evolution está configurada para guardar). Paginado, das mais novas às antigas.
+   */
+  findMessages(
+    instanceName: string,
+    page: number,
+    perPage: number,
+  ): Promise<{ records: unknown[]; total: number; pages: number }>;
   /** Baixa a mídia de uma mensagem (a partir da mensagem original guardada). */
   getMedia(
     instanceName: string,
@@ -307,6 +316,24 @@ export function createEvolutionClient(opts: {
       return sent(
         await call("POST", `/message/sendWhatsAppAudio/${enc(instanceName)}`, { number: to, audio: base64 }),
       );
+    },
+
+    async findMessages(instanceName, page, perPage) {
+      assertOwnedInstance(instanceName);
+      const r = (await call("POST", `/chat/findMessages/${enc(instanceName)}`, {
+        where: {},
+        page,
+        offset: perPage,
+      })) as Record<string, unknown> | null;
+      // v2.2+: { messages: { total, pages, currentPage, records } }; versões antigas devolvem a lista.
+      const box = (r?.messages ?? r) as Record<string, unknown> | unknown[] | null;
+      if (Array.isArray(box)) return { records: box, total: box.length, pages: 1 };
+      const records = Array.isArray(box?.records) ? (box.records as unknown[]) : [];
+      return {
+        records,
+        total: typeof box?.total === "number" ? box.total : records.length,
+        pages: typeof box?.pages === "number" ? box.pages : 1,
+      };
     },
 
     async getMedia(instanceName, raw) {

@@ -157,7 +157,16 @@ async function applyProtocol(
   if (row) await notifyOrg(db, { o: c.organizationId, t: "message", c: row.conversationId });
 }
 
-export async function storeParsedMessage(db: Database, c: Connection, p: ParsedMessage) {
+/**
+ * history: mensagem antiga importada (histórico do WhatsApp). Só grava: não conta como não lida,
+ * não reabre conversa, não cria lead, não chama a IA nem avisa ninguém.
+ */
+export async function storeParsedMessage(
+  db: Database,
+  c: Connection,
+  p: ParsedMessage,
+  opts: { history?: boolean } = {},
+) {
   const { conversation, contact } = await upsertContactAndConversation(db, c, p);
   const [msg] = await db
     .insert(messages)
@@ -188,12 +197,17 @@ export async function storeParsedMessage(db: Database, c: Connection, p: ParsedM
       lastMessageAt: sql`case when ${newer} then ${at} else ${conversations.lastMessageAt} end`,
       lastMessagePreview: sql`case when ${newer} then ${previewOf(p.type, p.body)} else ${conversations.lastMessagePreview} end`,
       lastMessageFromMe: sql`case when ${newer} then ${p.fromMe} else ${conversations.lastMessageFromMe} end`,
-      unreadCount: p.fromMe ? 0 : sql`${conversations.unreadCount} + 1`,
-      // Cliente escreveu numa conversa fechada: reabre.
-      ...(p.fromMe ? {} : { status: "open" as const, followupCount: 0 }),
+      ...(opts.history
+        ? {}
+        : {
+            unreadCount: p.fromMe ? 0 : sql`${conversations.unreadCount} + 1`,
+            // Cliente escreveu numa conversa fechada: reabre.
+            ...(p.fromMe ? {} : { status: "open" as const, followupCount: 0 }),
+          }),
       updatedAt: new Date(),
     })
     .where(eq(conversations.id, conversation.id));
+  if (opts.history) return { conversationId: conversation.id, duplicate: false };
   // Lead novo entra sozinho no funil padrão.
   // "SAIR": não recebe mais campanhas.
   if (!p.fromMe && p.type === "text" && OPT_OUT.test(p.body ?? ""))

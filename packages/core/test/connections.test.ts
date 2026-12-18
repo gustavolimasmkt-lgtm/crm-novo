@@ -1,4 +1,11 @@
-import { evolutionLeftovers, webhookEvents, whatsappConnections } from "@crm/db";
+import {
+  conversations,
+  deals,
+  evolutionLeftovers,
+  messages,
+  webhookEvents,
+  whatsappConnections,
+} from "@crm/db";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -18,6 +25,7 @@ import {
   listConnections,
   refreshConnection,
   setConnectionActive,
+  startHistoryImport,
   updateOrganizationLimits,
 } from "../src/index.js";
 import { type FakeEvolution, startFakeEvolution } from "../src/testing/fake-evolution.js";
@@ -36,6 +44,8 @@ beforeEach(async () => {
   await resetDb();
   fake.calls.length = 0;
   for (const k of [...fake.instances.keys()]) if (k !== "GREENCAR") fake.instances.delete(k);
+  fake.stored.clear();
+  fake.sent.length = 0;
 });
 
 async function setup(limit = 1) {
@@ -198,7 +208,11 @@ describe("conexões de WhatsApp", () => {
 
     await deleteConnection(db, evo, adminActor, org.id, c.id);
     expect(fake.instances.has(name)).toBe(false);
-    expect(await db.select().from(whatsappConnections)).toHaveLength(0);
+    // Some da tela, mas a linha fica arquivada (o histórico não vai junto).
+    expect((await listConnections(db, adminActor, org.id)).connections).toHaveLength(0);
+    const [archived] = await db.select().from(whatsappConnections);
+    expect(archived?.deletedAt).toBeInstanceOf(Date);
+    expect(archived?.active).toBe(false);
 
     const greencar = fake.instances.get("GREENCAR");
     expect(greencar?.state).toBe("open");
@@ -234,6 +248,113 @@ describe("mesmo número em conexão nova", () => {
   });
 });
 
+const PHONE = "5548996743297";
+const rec = (id: string, from: string, text: string, fromMe = false, at = 1_765_000_000) => ({
+  key: { id, fromMe, remoteJid: `${from}@s.whatsapp.net` },
+  pushName: "Cliente",
+  messageType: "conversation",
+  message: { conversation: text },
+  messageTimestamp: at,
+});
+
+describe("excluir não apaga o histórico", () => {
+  it("conversas ficam; a conexão nova do mesmo número puxa todas", async () => {
+    const { adminActor, org } = await setup(1);
+    const open = async (name: string) => {
+      const c = await createConnection(db, evo, adminActor, org.id, { name }, BASE);
+      const inst = await instanceNameOf(c.id);
+      await fake.scan(inst, PHONE);
+      await refreshConnection(db, evo, adminActor, org.id, c.id);
+      return { id: c.id, inst };
+    };
+    const velha = await open("Loja");
+    const { token } = webhookOf(velha.inst);
+    await handleEvolutionWebhook(db, velha.id, token, {
+      event: "messages.upsert",
+      instance: velha.inst,
+      data: rec("H1", "5548999990001", "Oi, quero o Kwid"),
+    });
+    expect(await db.select().from(messages)).toHaveLength(1);
+
+    await deleteConnection(db, evo, adminActor, org.id, velha.id);
+    expect(await db.select().from(conversations)).toHaveLength(1);
+    expect(await db.select().from(messages)).toHaveLength(1);
+    // Aviso atrasado da Evolution para a conexão excluída é recusado.
+    expect((await handleEvolutionWebhook(db, velha.id, token, { event: "connection.update" })).status).toBe(
+      404,
+    );
+
+    // Cabe no limite de 1: a excluída não conta.
+    const nova = await open("Loja nova");
+    const [conv] = await db.select().from(conversations);
+    expect(conv?.connectionId).toBe(nova.id);
+    const [msg] = await db.select().from(messages);
+    expect(msg?.connectionId).toBe(nova.id);
+  });
+});
+
+describe("importar histórico do WhatsApp", () => {
+  it("grava o histórico guardado na Evolution (inclusive da instância antiga) sem lead, IA ou aviso", async () => {
+    const { adminActor, org } = await setup(2);
+    const c = await createConnection(db, evo, adminActor, org.id, { name: "Loja" }, BASE);
+    const inst = await instanceNameOf(c.id);
+    await fake.scan(inst, PHONE);
+    await refreshConnection(db, evo, adminActor, org.id, c.id);
+
+    // Instância antiga do mesmo número que a Evolution não apagou (está na fila de limpeza).
+    const old = "crm_greencarveiculos_antiga1";
+    fake.instances.set(old, {
+      state: "close",
+      ownerJid: `${PHONE}@s.whatsapp.net`,
+      profileName: null,
+      webhook: null,
+      qrCount: 0,
+    });
+    await db.insert(evolutionLeftovers).values({ instanceName: old });
+    // Instância de outro número: não pode entrar.
+    const other = "crm_greencarveiculos_outro01";
+    fake.instances.set(other, {
+      state: "open",
+      ownerJid: "5511900000000@s.whatsapp.net",
+      profileName: null,
+      webhook: null,
+      qrCount: 0,
+    });
+    await db.insert(evolutionLeftovers).values({ instanceName: other });
+
+    fake.stored.set(inst, [
+      rec("N1", "5548999990001", "Bom dia"),
+      { key: { id: "G1", fromMe: false, remoteJid: "1203630@g.us" }, message: { conversation: "grupo" } },
+    ]);
+    fake.stored.set(old, [
+      rec("O1", "5548999990001", "Ainda tem o Kwid?", false, 1_764_000_000),
+      rec("O2", "5548999990001", "Tem sim!", true, 1_764_000_100),
+      rec("N1", "5548999990001", "Bom dia"),
+      { key: { id: "G2", fromMe: false, remoteJid: "123@g.us" }, message: { conversation: "grupo" } },
+    ]);
+    fake.stored.set(other, [rec("X1", "5548999990009", "não é desta loja")]);
+
+    const { job, done } = await startHistoryImport(db, evo, adminActor, org.id, c.id);
+    await done;
+    expect(job.sources).toEqual([inst, old]);
+    expect(job).toMatchObject({ running: false, imported: 3, duplicates: 1, error: null });
+    const all = await db.select().from(messages);
+    expect(all.map((m) => m.externalId).sort()).toEqual(["N1", "O1", "O2"]);
+    expect(all.every((m) => m.connectionId === c.id)).toBe(true);
+    const [conv] = await db.select().from(conversations);
+    expect(conv?.unreadCount).toBe(0);
+    expect(await db.select().from(deals)).toHaveLength(0);
+    expect(fake.sent).toHaveLength(0);
+    expect(fake.calls.some((x) => x.path.includes("GREENCAR"))).toBe(false);
+
+    // Rodar de novo não duplica.
+    const again = await startHistoryImport(db, evo, adminActor, org.id, c.id);
+    await again.done;
+    expect(again.job.imported).toBe(0);
+    expect(await db.select().from(messages)).toHaveLength(3);
+  });
+});
+
 describe("excluir com a Evolution travada", () => {
   it("tira do CRM na hora e apaga a instância depois, quando a Evolution deixar", async () => {
     const { adminActor, org } = await setup();
@@ -244,8 +365,11 @@ describe("excluir com a Evolution travada", () => {
     try {
       const r = await deleteConnection(db, evo, adminActor, org.id, c.id);
       expect(r.pendingInEvolution).toBe(true);
-      expect(await db.select().from(whatsappConnections)).toHaveLength(0);
+      expect((await listConnections(db, adminActor, org.id)).connections).toHaveLength(0);
       expect(fake.instances.has(name)).toBe(true);
+      // Na primeira semana a instância fica (ainda dá para importar o histórico dela).
+      expect(await cleanupEvolutionLeftovers(db, evo)).toEqual({ removed: 0, pending: 0 });
+      await db.update(evolutionLeftovers).set({ createdAt: new Date(Date.now() - 8 * 86_400_000) });
 
       // Continua travada: fica na fila e conta a tentativa.
       expect(await cleanupEvolutionLeftovers(db, evo)).toEqual({ removed: 0, pending: 1 });
@@ -261,7 +385,9 @@ describe("excluir com a Evolution travada", () => {
   });
 
   it("instância que já sumiu da Evolution sai da fila sem erro", async () => {
-    await db.insert(evolutionLeftovers).values({ instanceName: "crm_sumiu_abc123" });
+    await db
+      .insert(evolutionLeftovers)
+      .values({ instanceName: "crm_sumiu_abc123", createdAt: new Date(Date.now() - 8 * 86_400_000) });
     expect(await cleanupEvolutionLeftovers(db, evo)).toEqual({ removed: 1, pending: 0 });
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2, MessageCircle, Plus, Smartphone, X } from "lucide-react";
+import { Check, History, Loader2, MessageCircle, Plus, Smartphone, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { connectionCommandAction, createConnectionAction } from "@/app/actions/connections";
@@ -185,6 +185,93 @@ function ConnectionRow({ c, onConnect }: { c: Conn; onConnect: () => void }) {
       {state.error && (
         <div className="mt-2 pl-[52px]">
           <Notice>{state.error}</Notice>
+        </div>
+      )}
+      {c.status === "open" && c.active && <HistoryImport id={c.id} />}
+    </div>
+  );
+}
+
+type HistoryJob = {
+  running: boolean;
+  read: number;
+  imported: number;
+  duplicates: number;
+  sources: string[];
+  error: string | null;
+};
+
+/** Puxa o histórico que a Evolution guardou (o celular manda ao conectar). Roda em segundo plano. */
+function HistoryImport({ id }: { id: string }) {
+  const [job, setJob] = useState<HistoryJob | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const call = async (action: string) => {
+    const r = await fetch(`/api/conexoes/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+      cache: "no-store",
+    });
+    const j = (await r.json().catch(() => ({}))) as { job?: HistoryJob | null; error?: string };
+    if (!r.ok) throw new Error(j.error ?? "Erro ao importar o histórico.");
+    return j.job ?? null;
+  };
+  // Mostra uma importação que já estava rodando (ex.: voltou para a tela).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: consulta só ao abrir
+  useEffect(() => {
+    call("historico_status")
+      .then(setJob)
+      .catch(() => {});
+  }, []);
+  // Enquanto roda, acompanha o andamento.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: depende só de estar rodando
+  useEffect(() => {
+    if (!job?.running) return;
+    const t = setInterval(() => {
+      call("historico_status")
+        .then(setJob)
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [job?.running]);
+
+  return (
+    <div className="mt-3 pl-[52px]" data-testid="historico">
+      {job?.running ? (
+        <p className="flex items-center gap-2 text-[13px] text-ink-2">
+          <Loader2 size={14} className="animate-spin" />
+          Importando histórico: {job.imported} mensagem(ns) nova(s) de {job.read} lida(s)…
+        </p>
+      ) : job ? (
+        <p className="text-[13px] text-ink-2">
+          {job.error
+            ? `A importação parou: ${job.error}`
+            : `Histórico importado: ${job.imported} mensagem(ns) nova(s), ${job.duplicates} já estavam no CRM.`}
+        </p>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={starting}
+          onClick={async () => {
+            setStarting(true);
+            setError(null);
+            try {
+              setJob(await call("historico"));
+            } catch (e) {
+              setError((e as Error).message);
+            } finally {
+              setStarting(false);
+            }
+          }}
+        >
+          <History size={16} /> Importar histórico do WhatsApp
+        </Button>
+      )}
+      {error && (
+        <div className="mt-2">
+          <Notice>{error}</Notice>
         </div>
       )}
     </div>

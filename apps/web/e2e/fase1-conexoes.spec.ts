@@ -67,6 +67,22 @@ test("conexão de WhatsApp: cria, lê QR, conecta, respeita limite, desconecta e
     fullPage: true,
   });
 
+  // Importa o histórico que a Evolution guardou (o celular manda ao conectar)
+  const msg = (id: string, text: string, at: number) => ({
+    key: { id, fromMe: false, remoteJid: "5548999990077@s.whatsapp.net" },
+    pushName: "Cliente Antigo",
+    message: { conversation: text },
+    messageTimestamp: at,
+  });
+  await fetch(`${FAKE}/__test/history-latest`, {
+    method: "POST",
+    body: JSON.stringify({ records: [msg(`H1${tag}`, "Oi", 1765000000), msg(`H2${tag}`, "Ainda tem?", 1765000100)] }),
+  });
+  await row.getByRole("button", { name: "Importar histórico do WhatsApp" }).click();
+  await expect(row.getByText("Histórico importado: 2 mensagem(ns) nova(s)", { exact: false })).toBeVisible({
+    timeout: 15_000,
+  });
+
   // Desconecta, depois exclui
   await row.getByRole("button", { name: "Desconectar" }).click();
   await expect(row.getByText("Desconectado")).toBeVisible();
