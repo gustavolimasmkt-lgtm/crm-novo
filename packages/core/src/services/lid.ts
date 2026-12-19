@@ -220,6 +220,15 @@ export async function relinkLidContacts(
     }
   }
 
+  // 4. Sem o número pela Evolution: o mesmo cliente que perdeu a conversa (contato com número e sem
+  // conversa nesta conexão) é reconhecido pela mensagem que criou o contato (mesmo horário) ou
+  // pelo nome do WhatsApp. Só liga quando há um candidato de cada lado.
+  const pending = lidContacts.filter((c) => !map.has(c.waJid));
+  if (pending.length) {
+    for (const [lidJid, phoneJid] of await matchOrphans(db, organizationId, connection.id, names))
+      if (!map.has(lidJid)) map.set(lidJid, phoneJid);
+  }
+
   for (const c of lidContacts) {
     const phoneJid = map.get(c.waJid);
     if (phoneJid && (await linkLidToPhone(db, organizationId, c.waJid, phoneJid))) {
@@ -234,4 +243,102 @@ export async function relinkLidContacts(
     result.pending++;
   }
   return result;
+}
+
+/**
+ * Pares lid -> número entre contatos lid e contatos com número que ficaram sem conversa nesta
+ * conexão. Horário: o contato com número nasce da primeira mensagem do cliente, então uma
+ * mensagem recebida no contato lid até 2 min antes/depois da criação dele é o mesmo cliente.
+ * Nome: o mesmo nome do WhatsApp, quando só um contato de cada lado tem esse nome.
+ */
+async function matchOrphans(
+  db: Database,
+  organizationId: string,
+  connectionId: string,
+  evolutionNames: Map<string, string>,
+): Promise<Map<string, string>> {
+  const norm = (v: string | null | undefined) => {
+    const n = realName(v ?? null);
+    return n ? n.toLowerCase().replace(/\s+/g, " ").trim() : null;
+  };
+  const orphans = await db.execute<{
+    id: string;
+    wa_jid: string;
+    name: string | null;
+    push_name: string | null;
+  }>(sql`
+    select ct.id, ct.wa_jid, ct.name, ct.push_name from contacts ct
+    where ct.organization_id = ${organizationId} and ct.wa_jid like '%@s.whatsapp.net'
+      and not exists (select 1 from conversations cv where cv.contact_id = ct.id and cv.connection_id = ${connectionId})`);
+  const lids = await db.execute<{ id: string; wa_jid: string; push_name: string | null }>(sql`
+    select ct.id, ct.wa_jid, ct.push_name from contacts ct
+    where ct.organization_id = ${organizationId} and ct.wa_jid like '%@lid'`);
+  if (!orphans.length || !lids.length) return new Map();
+  const timePairs = await db.execute<{ phone_id: string; lid_id: string }>(sql`
+    select distinct o.id as phone_id, cv.contact_id as lid_id
+    from contacts o
+    join messages m on m.organization_id = ${organizationId} and m.direction = 'in'
+      and m.sent_at between o.created_at - interval '120 seconds' and o.created_at + interval '120 seconds'
+    join conversations cv on cv.id = m.conversation_id
+    join contacts l on l.id = cv.contact_id and l.wa_jid like '%@lid'
+    where o.organization_id = ${organizationId} and o.wa_jid like '%@s.whatsapp.net'
+      and not exists (select 1 from conversations c2 where c2.contact_id = o.id and c2.connection_id = ${connectionId})`);
+
+  const orphanById = new Map(orphans.map((o) => [o.id, o]));
+  const lidById = new Map(lids.map((l) => [l.id, l]));
+  const lidName = (l: { wa_jid: string; push_name: string | null }) =>
+    norm(l.push_name) ?? norm(evolutionNames.get(l.wa_jid));
+  const orphanName = (o: { name: string | null; push_name: string | null }) =>
+    norm(o.push_name) ?? norm(o.name);
+
+  // Candidatos por lid: pelo horário e pelo nome.
+  const cands = new Map<string, Set<string>>();
+  const add = (lidId: string, phoneId: string) => {
+    const set = cands.get(lidId) ?? new Set<string>();
+    set.add(phoneId);
+    cands.set(lidId, set);
+  };
+  for (const p of timePairs) add(p.lid_id, p.phone_id);
+  const orphansByName = new Map<string, string[]>();
+  for (const o of orphans) {
+    const n = orphanName(o);
+    if (n) orphansByName.set(n, [...(orphansByName.get(n) ?? []), o.id]);
+  }
+  const lidsByName = new Map<string, string[]>();
+  for (const l of lids) {
+    const n = lidName(l);
+    if (n) lidsByName.set(n, [...(lidsByName.get(n) ?? []), l.id]);
+  }
+  for (const [n, ls] of lidsByName) {
+    const os = orphansByName.get(n);
+    if (ls.length === 1 && os?.length === 1) add(ls[0] as string, os[0] as string);
+  }
+
+  // Fica só o que é um para um; com mais de um candidato, vale o que bate horário e nome.
+  const out = new Map<string, string>();
+  const usedPhones = new Map<string, number>();
+  const choice = new Map<string, string>();
+  for (const [lidId, set] of cands) {
+    const l = lidById.get(lidId);
+    if (!l) continue;
+    let ids = [...set];
+    if (ids.length > 1) {
+      const n = lidName(l);
+      ids = ids.filter((id) => {
+        const o = orphanById.get(id);
+        return n !== null && o !== undefined && orphanName(o) === n;
+      });
+    }
+    if (ids.length !== 1) continue;
+    const phoneId = ids[0] as string;
+    choice.set(lidId, phoneId);
+    usedPhones.set(phoneId, (usedPhones.get(phoneId) ?? 0) + 1);
+  }
+  for (const [lidId, phoneId] of choice) {
+    if (usedPhones.get(phoneId) !== 1) continue;
+    const l = lidById.get(lidId);
+    const o = orphanById.get(phoneId);
+    if (l && o) out.set(l.wa_jid, o.wa_jid);
+  }
+  return out;
 }
