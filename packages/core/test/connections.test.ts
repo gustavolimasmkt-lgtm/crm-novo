@@ -7,7 +7,7 @@ import {
   webhookEvents,
   whatsappConnections,
 } from "@crm/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   absorbSamePhoneConnections,
@@ -436,6 +436,79 @@ describe("histórico com @lid (sem número)", () => {
       ),
     ).toBe(true);
     expect(convs).toHaveLength(3);
+  });
+
+  it("sem o número pela Evolution, reconhece o cliente pelo horário da 1ª mensagem ou pelo nome", async () => {
+    const { adminActor, org } = await setup(1);
+    const c = await createConnection(db, evo, adminActor, org.id, { name: "Loja" }, BASE);
+    const inst = await instanceNameOf(c.id);
+    await fake.scan(inst, PHONE);
+    await refreshConnection(db, evo, adminActor, org.id, c.id);
+    const token = new URL(fake.instances.get(inst)?.webhook ?? "").searchParams.get("t") ?? "";
+    for (const [i, [phone, name]] of [
+      ["5548999990011", "Elis"],
+      ["5548999990012", "salmos 125"],
+      ["5548999990013", "Ana"],
+    ].entries())
+      await handleEvolutionWebhook(db, c.id, token, {
+        event: "messages.upsert",
+        instance: inst,
+        data: {
+          key: { id: `T${i}`, remoteJid: `${phone}@s.whatsapp.net`, fromMe: false },
+          pushName: name,
+          message: { conversation: "oi" },
+        },
+      });
+    // Elis nasceu agora; os outros dois, há uma semana (o horário não bate).
+    await db.execute(
+      sql`update contacts set created_at = now() - interval '7 days' where phone <> '5548999990011'`,
+    );
+    await db.delete(conversations);
+    const now = Math.floor(Date.now() / 1000);
+    fake.stored.set(inst, [
+      // Elis: horário da primeira mensagem bate com a criação do contato (nome desconhecido).
+      {
+        key: { id: "E1", fromMe: false, remoteJid: "555555555555555@lid" },
+        pushName: "555555555555555",
+        message: { conversation: "oi" },
+        messageTimestamp: now,
+      },
+      // salmos 125: horário não bate, mas o nome é único dos dois lados.
+      {
+        key: { id: "S1", fromMe: false, remoteJid: "666666666666666@lid" },
+        pushName: "salmos 125",
+        message: { conversation: "oi" },
+        messageTimestamp: now - 3 * 86400,
+      },
+      // Dois "Ana" lid: ambíguo, não liga.
+      {
+        key: { id: "A1", fromMe: false, remoteJid: "777777777777777@lid" },
+        pushName: "Ana",
+        message: { conversation: "oi" },
+        messageTimestamp: now - 3 * 86400,
+      },
+      {
+        key: { id: "A2", fromMe: false, remoteJid: "888888888888888@lid" },
+        pushName: "Ana",
+        message: { conversation: "oi" },
+        messageTimestamp: now - 3 * 86400,
+      },
+    ]);
+    const { job, done } = await startHistoryImport(db, evo, adminActor, org.id, c.id);
+    await done;
+    expect(job).toMatchObject({ error: null, linked: 2 });
+    const cs = await db.select().from(contacts);
+    expect(
+      cs
+        .filter((x) => x.waJid.endsWith("@lid"))
+        .map((x) => x.pushName)
+        .sort(),
+    ).toEqual(["Ana", "Ana"]);
+    const convs = await db.select().from(conversations);
+    const elis = cs.find((x) => x.phone === "5548999990011");
+    const salmos = cs.find((x) => x.phone === "5548999990012");
+    expect(convs.some((x) => x.contactId === elis?.id)).toBe(true);
+    expect(convs.some((x) => x.contactId === salmos?.id)).toBe(true);
   });
 
   it("mensagem nova com lid e número junta a conversa do histórico no contato do número", async () => {
