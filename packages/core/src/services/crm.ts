@@ -1572,3 +1572,132 @@ export async function importDealsCsv(
   await notifyOrg(db, { o: organizationId, t: "conversation" });
   return result;
 }
+
+export type SiteLeadInput = {
+  name: string;
+  phone: string;
+  /** Ex.: "Car Hunter" ou "Venda seu carro". Vira etiqueta e aparece no título. */
+  kind: string;
+  /** Carro de interesse (vai para o card). */
+  interest?: string | null;
+  /** Resumo do pedido, gravado como anotação na negociação. */
+  note: string;
+  /** Valor estimado em centavos. */
+  valueCents?: number;
+  /** Id do pedido no site, para não duplicar se o site mandar de novo. */
+  externalId: string;
+  extra?: Record<string, string>;
+};
+
+/**
+ * Lead vindo de um formulário do site (Car Hunter, Venda seu carro).
+ * Cria contato e negociação no funil padrão com origem Site, ou anota o pedido na negociação aberta do contato,
+ * e avisa: pelo rodízio se estiver ligado, senão os administradores com telefone.
+ */
+export async function ingestSiteLead(db: Database, organizationId: string, input: SiteLeadInput) {
+  const digits = input.phone.replace(/\D/g, "");
+  const phone =
+    digits.startsWith("55") && (digits.length === 12 || digits.length === 13)
+      ? digits
+      : normalizePhoneInput(input.phone, {});
+  if (!phone) throw new AppError("validation", "Telefone inválido.");
+  const name = input.name.trim().slice(0, 120) || null;
+  const originKey = `site:${input.externalId}`.slice(0, 200);
+  const dup = await db
+    .select({ id: deals.id })
+    .from(deals)
+    .where(and(eq(deals.organizationId, organizationId), sql`${deals.extra}->>'ID de origem' = ${originKey}`))
+    .limit(1);
+  if (dup[0]) return { dealId: dup[0].id, created: false, duplicate: true };
+
+  await ensureCrmDefaults(db, organizationId);
+  const contactId = await upsertContactByPhone(db, organizationId, phone, name, null);
+  const note = `${input.kind} (pedido pelo site)\n${input.note}`.slice(0, 4000);
+  const [conv] = await db.execute<{ id: string; connection_id: string }>(
+    sql`select id, connection_id from conversations where contact_id = ${contactId} order by last_message_at desc nulls last limit 1`,
+  );
+  const open = await db
+    .select({ id: deals.id, assignedUserId: deals.assignedUserId })
+    .from(deals)
+    .innerJoin(pipelineStages, eq(pipelineStages.id, deals.stageId))
+    .where(and(eq(deals.contactId, contactId), notInArray(pipelineStages.kind, CLOSED_KINDS)))
+    .limit(1);
+
+  let dealId: string;
+  let created = false;
+  if (open[0]) {
+    dealId = open[0].id;
+    await event(db, organizationId, dealId, null, "note", { text: note });
+    await db
+      .update(deals)
+      .set({ updatedAt: new Date(), ...(input.interest ? { interest: input.interest.slice(0, 200) } : {}) })
+      .where(eq(deals.id, dealId));
+  } else {
+    dealId = await db.transaction(async (tx) => {
+      const stage = await firstStage(tx, organizationId);
+      const src = await tx.query.dealSources.findFirst({
+        where: and(eq(dealSources.organizationId, organizationId), eq(dealSources.key, "site")),
+      });
+      const number = await nextNumber(tx, organizationId);
+      const [d] = await tx
+        .insert(deals)
+        .values({
+          organizationId,
+          number,
+          pipelineId: stage.pipelineId,
+          stageId: stage.id,
+          contactId,
+          title: `${name || phone} · ${input.kind}`.slice(0, 200),
+          interest: input.interest?.slice(0, 200) || null,
+          valueCents: Math.max(0, Math.round(input.valueCents ?? 0)),
+          sourceId: src?.id ?? null,
+          connectionId: conv?.connection_id ?? null,
+          description: note,
+          extra: { ...(input.extra ?? {}), "ID de origem": originKey },
+        })
+        .returning({ id: deals.id });
+      if (!d) throw new Error("falha ao gravar");
+      await event(tx, organizationId, d.id, null, "created", {
+        stage: stage.name,
+        auto: true,
+        via: input.kind,
+      });
+      await event(tx, organizationId, d.id, null, "note", { text: note });
+      return d.id;
+    });
+    created = true;
+  }
+  const tIds = await tagIdsByName(db, organizationId, [input.kind], true);
+  if (tIds.length)
+    await db
+      .insert(dealTags)
+      .values(tIds.map((tagId) => ({ dealId, tagId })))
+      .onConflictDoNothing();
+
+  const { distributeLead, notifyUser } = await import("./rotation.js");
+  const who = { name, phone };
+  const distributed = created
+    ? await distributeLead(db, organizationId, dealId, conv?.id ?? null, conv?.connection_id ?? null, who)
+    : null;
+  if (!distributed) {
+    const assigned = open[0]?.assignedUserId ?? null;
+    const targets = assigned
+      ? [assigned]
+      : (
+          await db
+            .select({ id: memberships.userId })
+            .from(memberships)
+            .where(
+              and(
+                eq(memberships.organizationId, organizationId),
+                eq(memberships.active, true),
+                eq(memberships.role, "admin"),
+              ),
+            )
+        ).map((m) => m.id);
+    const body = `🔔 NOVO PEDIDO PELO SITE: ${input.kind.toUpperCase()}\nCliente: ${name || phone}\nTelefone: ${phone}\n${input.note}`;
+    for (const u of targets) await notifyUser(db, organizationId, conv?.connection_id ?? null, u, body);
+  }
+  await notifyOrg(db, { o: organizationId, t: "conversation" });
+  return { dealId, created, duplicate: false };
+}
