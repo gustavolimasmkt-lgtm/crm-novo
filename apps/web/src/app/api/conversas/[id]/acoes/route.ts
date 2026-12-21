@@ -1,4 +1,5 @@
 import {
+  archiveConversation,
   assignConversation,
   markConversationRead,
   renameContact,
@@ -7,6 +8,7 @@ import {
 } from "@crm/core";
 import { getDb } from "@crm/db";
 import { withOrg } from "@/lib/api";
+import { getEvolution } from "@/lib/evolution";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,9 @@ export const POST = withOrg<{ id: string }>(async (req, ctx, { id }) => {
         id,
         b.action === "close" ? "closed" : "open",
       );
+      break;
+    case "archive":
+      await archiveConversation(db, getEvolution(), ctx.actor, ctx.organizationId, id);
       break;
     case "take":
       await assignConversation(db, ctx.actor, ctx.organizationId, id, ctx.actor.userId);

@@ -74,6 +74,13 @@ export interface EvolutionApi {
   editText(instanceName: string, remoteJid: string, externalId: string, text: string): Promise<void>;
   /** Apaga para todos uma mensagem enviada por nós. */
   deleteForEveryone(instanceName: string, remoteJid: string, externalId: string): Promise<void>;
+  /** Arquiva (ou desarquiva) a conversa no próprio WhatsApp. Pede a última mensagem da conversa. */
+  archiveChat(
+    instanceName: string,
+    remoteJid: string,
+    last: { externalId: string; fromMe: boolean },
+    archive: boolean,
+  ): Promise<void>;
   sendAudio(instanceName: string, to: string, base64: string): Promise<SentMessage>;
   /**
    * Mensagens que a Evolution guardou desta instância (inclui o histórico que o celular manda ao
@@ -335,6 +342,15 @@ export function createEvolutionClient(opts: {
         id: externalId,
         remoteJid,
         fromMe: true,
+      });
+    },
+
+    async archiveChat(instanceName, remoteJid, last, archive) {
+      assertOwnedInstance(instanceName);
+      await call("POST", `/chat/archiveChat/${enc(instanceName)}`, {
+        lastMessage: { key: { remoteJid, fromMe: last.fromMe, id: last.externalId } },
+        chat: remoteJid,
+        archive,
       });
     },
 

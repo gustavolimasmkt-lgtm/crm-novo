@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   acceptInvitation,
+  archiveConversation,
   assignConversation,
   createConnection,
   createEvolutionClient,
@@ -393,6 +394,22 @@ describe("recebimento", () => {
       }
     }
     expect(order).toEqual(["hoje", "aberta", "perdida"]);
+  });
+
+  it("arquiva a conversa no WhatsApp com a última mensagem e fecha no CRM", async () => {
+    const { org, admin, hook } = await setup();
+    await hook("messages.upsert", incoming("ARQ1", "5548999990031", "quero o carro"));
+    await hook("messages.upsert", incoming("ARQ2", "5548999990031", "deixa, comprei outro"));
+    const [c] = await listConversations(db, admin, org.id);
+    await archiveConversation(db, evo, admin, org.id, c?.id ?? "");
+    const call = fake.sent.at(-1);
+    expect(call?.kind).toBe("archiveChat");
+    expect(call?.body).toMatchObject({
+      chat: "5548999990031@s.whatsapp.net",
+      archive: true,
+      lastMessage: { key: { remoteJid: "5548999990031@s.whatsapp.net", fromMe: false, id: "ARQ2" } },
+    });
+    expect(await listConversations(db, admin, org.id, { filter: "closed" })).toHaveLength(1);
   });
 
   it("baixa fotos recebidas em segundo plano, uma vez só", async () => {

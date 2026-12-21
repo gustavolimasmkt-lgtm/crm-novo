@@ -283,13 +283,13 @@ export async function startFakeEvolution(
         },
       });
     }
-    const chatM = path.match(/^\/chat\/(updateMessage|deleteMessageForEveryone)\/(.+)$/);
+    const chatM = path.match(/^\/chat\/(updateMessage|deleteMessageForEveryone|archiveChat)\/(.+)$/);
     if (chatM && (req.method === "POST" || req.method === "DELETE")) {
       const b = ((await body(req)) ?? {}) as Record<string, unknown>;
       sent.push({
         instance: chatM[2] ?? "",
         kind: chatM[1] ?? "",
-        to: String(b.number ?? b.remoteJid ?? ""),
+        to: String(b.number ?? b.remoteJid ?? b.chat ?? ""),
         body: b,
       });
       return send(201, { status: "PENDING" });

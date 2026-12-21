@@ -1022,3 +1022,34 @@ export async function deleteMessage(
   await db.update(messages).set({ deletedAt: new Date() }).where(eq(messages.id, msg.id));
   await notifyOrg(db, { o: organizationId, t: "message", c: msg.conversationId });
 }
+
+/**
+ * Arquiva a conversa no WhatsApp do celular (e fecha no CRM), para tirar da lista os clientes
+ * que não vão comprar. Se o cliente mandar mensagem de novo, o WhatsApp desarquiva sozinho.
+ */
+export async function archiveConversation(
+  db: Database,
+  evo: EvolutionApi,
+  actor: ActorU,
+  organizationId: string,
+  conversationId: string,
+) {
+  const { conv, connection, contact } = await loadSendContext(db, actor, organizationId, conversationId);
+  const last = await db.query.messages.findFirst({
+    where: and(eq(messages.conversationId, conv.id), isNotNull(messages.externalId)),
+    orderBy: desc(messages.sentAt),
+  });
+  if (!last?.externalId)
+    throw new AppError("validation", "Essa conversa não tem mensagem do WhatsApp para arquivar.");
+  try {
+    await evo.archiveChat(
+      connection.instanceName,
+      contact.waJid,
+      { externalId: last.externalId, fromMe: last.direction === "out" },
+      true,
+    );
+  } catch (e) {
+    throw new AppError("integration", `O WhatsApp não aceitou arquivar: ${(e as Error).message}`);
+  }
+  if (conv.status !== "closed") await setConversationStatus(db, actor, organizationId, conv.id, "closed");
+}
