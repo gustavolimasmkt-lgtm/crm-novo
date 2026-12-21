@@ -644,6 +644,9 @@ export async function prefetchRecentMedia(db: Database, evo: EvolutionApi, limit
 }
 
 const transcribeFailures = new Map<string, number>();
+/** Chave recusada pelo serviço (401/403): pausa tudo por um tempo em vez de queimar áudio por áudio. */
+let transcribeAuthPausedUntil = 0;
+const AUTH_PAUSE_MS = 10 * 60_000;
 
 /**
  * Timer: transcreve em segundo plano os áudios (recebidos e enviados pela equipe) que ainda não têm
@@ -651,7 +654,14 @@ const transcribeFailures = new Map<string, number>();
  * os áudios novos aparecem com texto sem ninguém clicar. Pula os áudios de envio automático
  * (são sempre os mesmos) e desiste de um áudio depois de 3 falhas.
  */
-export async function transcribePendingAudio(db: Database, evo: EvolutionApi, stt: Transcriber, limit = 3) {
+export async function transcribePendingAudio(
+  db: Database,
+  evo: EvolutionApi,
+  stt: Transcriber,
+  limit = 3,
+  now = Date.now(),
+) {
+  if (now < transcribeAuthPausedUntil) return 0;
   const failed = [...transcribeFailures].filter(([, n]) => n >= 3).map(([id]) => id);
   const rows = await db
     .select({ id: messages.id, organizationId: messages.organizationId })
@@ -681,6 +691,15 @@ export async function transcribePendingAudio(db: Database, evo: EvolutionApi, st
       const msg = (e as Error)?.message ?? String(e);
       // Limite de pedidos por minuto do serviço (429): não é falha do áudio; para e tenta na próxima rodada.
       if (/\(429\)/.test(msg)) break;
+      // Chave inválida ou sem permissão (401/403): o problema é da configuração, não do áudio.
+      // Não conta falha para o áudio, avisa uma vez e só tenta de novo daqui a 10 minutos.
+      if (/\((401|403)\)/.test(msg)) {
+        console.error(
+          `[transcrição] o serviço recusou a chave (TRANSCRIBE_API_KEY): ${msg}. Pausado por 10 min.`,
+        );
+        transcribeAuthPausedUntil = now + AUTH_PAUSE_MS;
+        break;
+      }
       console.error(`[transcrição] mensagem ${m.id}:`, msg);
       // Áudio grande demais não vai passar nunca: não tenta de novo.
       const big = /grande demais/i.test(msg);

@@ -283,6 +283,38 @@ describe("recebimento", () => {
     }
   });
 
+  it("chave de transcrição recusada (401): pausa tudo e não queima os áudios", async () => {
+    const { org, admin, hook } = await setup();
+    await hook("messages.upsert", {
+      key: { id: "AUD401", remoteJid: "5548999990041@s.whatsapp.net", fromMe: false },
+      message: { audioMessage: { mimetype: "audio/ogg; codecs=opus", seconds: 3, ptt: true } },
+      messageTimestamp: Math.floor(Date.now() / 1000),
+    });
+    let tries = 0;
+    let keyOk = false;
+    const stt = {
+      transcribe: async () => {
+        tries++;
+        if (!keyOk) throw new Error("Transcrição falhou (401): Invalid API Key");
+        return "tá disponível ainda?";
+      },
+    };
+    // Relógio 20 min atrás: a pausa de 10 min já terá passado no relógio de verdade.
+    const past = Date.now() - 20 * 60_000;
+    expect(await transcribePendingAudio(db, evo, stt, 3, past)).toBe(0);
+    expect(tries).toBe(1);
+    // Dentro da pausa: nem tenta.
+    expect(await transcribePendingAudio(db, evo, stt, 3, past + 60_000)).toBe(0);
+    expect(await transcribePendingAudio(db, evo, stt, 3, past + 5 * 60_000)).toBe(0);
+    expect(tries).toBe(1);
+    // Chave corrigida e pausa vencida: o mesmo áudio sai (a recusa não contou como falha dele).
+    keyOk = true;
+    expect(await transcribePendingAudio(db, evo, stt)).toBeGreaterThanOrEqual(1);
+    const [c] = await listConversations(db, admin, org.id);
+    const audio = (await listMessages(db, admin, org.id, c?.id ?? "")).find((x) => x.type === "audio");
+    expect(audio?.transcript).toBe("tá disponível ainda?");
+  });
+
   it("baixa fotos recebidas em segundo plano, uma vez só", async () => {
     const { org, admin, hook } = await setup();
     await hook("messages.upsert", {
