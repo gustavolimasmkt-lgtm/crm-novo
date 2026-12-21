@@ -45,6 +45,26 @@ test("follow up no card (diário e dia marcado), filtro de hoje e motivo da perd
   const panel = page.getByRole("dialog", { name: "Negociação" });
   const close = () => panel.getByRole("button", { name: "Fechar" }).last().click();
 
+  // Sem a extensão do simulador, o botão não aparece.
+  await card("Ana").click();
+  await expect(panel.getByText("(48) 99550-0000")).toBeVisible();
+  await expect(panel.getByTestId("simular-financiamento")).toHaveCount(0);
+  await close();
+  // Com a extensão (ela marca a página), o botão manda a ficha para o simulador.
+  await page.evaluate(() => {
+    document.documentElement.dataset.simuladorVitoria = "teste";
+    const w = window as unknown as { __ficha?: unknown };
+    window.addEventListener("message", (e) => {
+      if ((e.data as { origem?: string })?.origem === "crm-vitoria") w.__ficha = e.data;
+    });
+  });
+  await card("Ana").click();
+  await panel.getByTestId("simular-financiamento").click();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ficha?: unknown }).__ficha))
+    .toMatchObject({ tipo: "simular", ficha: { nome: "Ana", celular: "(48) 99550-0000" } });
+  await close();
+
   // Ana: follow up diário.
   await card("Ana").click();
   const fu = panel.getByTestId("painel-follow-up");

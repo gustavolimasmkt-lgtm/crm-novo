@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Calculator,
   Car,
   Check,
   CheckSquare,
@@ -810,6 +811,63 @@ export function Board({
   );
 }
 
+/** Celular no formato da ficha do simulador: (48) 99999-9999. */
+function phoneForSim(p: string | null) {
+  const n = (p ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  return n.length >= 10 ? `(${n.slice(0, 2)}) ${n.slice(2, -4)}-${n.slice(-4)}` : n;
+}
+
+/**
+ * "Simular financiamento": manda nome, celular e valor para a extensão do Simulador Multibanco
+ * (só no computador, com a extensão instalada). CPF, nascimento e placa ficam com o vendedor.
+ */
+function SimulateFinancing({
+  name,
+  phone,
+  valueCents,
+}: {
+  name: string;
+  phone: string | null;
+  valueCents: number | null;
+}) {
+  const [available, setAvailable] = useState(false);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    const check = () => setAvailable(!!document.documentElement.dataset.simuladorVitoria);
+    check();
+    const t = setTimeout(check, 1500);
+    return () => clearTimeout(t);
+  }, []);
+  if (!available) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        window.postMessage(
+          {
+            origem: "crm-vitoria",
+            tipo: "simular",
+            ficha: {
+              nome: name,
+              celular: phoneForSim(phone),
+              valor: valueCents ? Math.round(valueCents / 100).toLocaleString("pt-BR") : "",
+              entrada: "",
+            },
+          },
+          window.location.origin,
+        );
+        setSent(true);
+        setTimeout(() => setSent(false), 2500);
+      }}
+      className="flex w-full items-center justify-center gap-2 rounded-[var(--radius-card)] bg-surface px-4 py-3 text-[15px] font-medium text-accent transition-colors hover:bg-fill"
+      data-testid="simular-financiamento"
+    >
+      <Calculator size={18} />
+      {sent ? "Abrindo o simulador…" : "Simular financiamento"}
+    </button>
+  );
+}
+
 type DealDetail = {
   id: string;
   number: number;
@@ -1098,6 +1156,11 @@ export function DealPanel({
                   )}
                 </div>
               )}
+              <SimulateFinancing
+                name={d.contact?.name || d.title}
+                phone={d.contact?.phone ?? null}
+                valueCents={d.valueCents}
+              />
               <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-card)] bg-surface p-4">
                 <Field label="Etapa">
                   <Select

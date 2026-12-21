@@ -9,6 +9,7 @@ import { InstallApp } from "./install-app";
 import { NoticePrefsForm } from "./notice-prefs";
 import { PasswordForm } from "./password-form";
 import { PhoneForm } from "./phone-form";
+import { PushAlerts } from "./push-alerts";
 import { ThemePicker } from "./theme-picker";
 
 export const metadata = { title: "Conta" };
@@ -32,6 +33,7 @@ export default async function AccountPage() {
         )}
         <ThemePicker initial={theme} />
         <InstallApp />
+        {(isAdmin || ctx.role === "manager") && <PushAlerts />}
         <PhoneForm phone={me?.phone ?? null} />
         <NoticePrefsForm />
         <PasswordForm />

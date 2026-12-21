@@ -17,10 +17,12 @@
   "dependencies": {
     "@crm/db": "workspace:*",
     "drizzle-orm": "0.44.7",
+    "web-push": "3.6.7",
     "zod": "^3.25.76"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "@types/web-push": "3.6.4",
     "tsx": "^4.23.15",
     "vitest": "^3.2.7"
   }

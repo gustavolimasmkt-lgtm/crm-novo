@@ -51,6 +51,8 @@ test("esqueci a senha pelo WhatsApp e aviso de mensagem no navegador", async ({
   await page.getByRole("button", { name: "Salvar telefone" }).click();
   await expect(page.getByText("Telefone salvo", { exact: false })).toBeVisible();
   await expect(page.getByTestId("avisos-navegador")).toContainText("Avisos neste navegador");
+  // Aviso no celular se o WhatsApp cair (administrador vê o cartão).
+  await expect(page.getByTestId("avisos-celular")).toContainText("Aviso no celular se o WhatsApp cair");
 
   // Aviso no navegador: aba "escondida" e notificação simulada.
   if (!mobile) {

@@ -8,6 +8,7 @@
  * - lembra os clientes das visitas, avisa tarefas, envia mensagens agendadas, campanhas e fluxos (a cada 20 s);
  * - follow-up: a IA retoma clientes que pararam de responder (a cada 20 s, respeitando o anti-bloqueio);
  * - envia as respostas agendadas do agente de IA (a cada 3 s);
+ * - resumo da manhã (follow ups e clientes esperando) no WhatsApp de cada pessoa, seg a sáb às 8h (confere a cada 10 min);
  * - apaga na Evolution as instâncias de conexões excluídas que ela recusou na hora (a cada 5 min);
  * - baixa em segundo plano fotos, áudios e figurinhas recebidos (a cada 15 s);
  * - transcreve os áudios sem texto, novos e antigos, se houver TRANSCRIBE_API_KEY (3 a cada 10 s,
@@ -39,6 +40,21 @@ export async function register() {
       metaRunning = false;
     }
   }, 60_000).unref?.();
+
+  // Resumo da manhã no WhatsApp da equipe (uma vez por dia; a fila de avisos faz o envio).
+  let digestRunning = false;
+  setInterval(async () => {
+    if (digestRunning || !process.env.APP_URL) return;
+    digestRunning = true;
+    try {
+      const n = await core.sendMorningDigests(getDb(), process.env.APP_URL);
+      if (n) console.log(`[resumo da manhã] ${n} resumo(s) na fila`);
+    } catch (e) {
+      console.error("[resumo da manhã]", e);
+    } finally {
+      digestRunning = false;
+    }
+  }, 600_000).unref?.();
 
   // CRM: move negociações paradas conforme as regras de inatividade (a cada 5 min).
   let idleRunning = false;

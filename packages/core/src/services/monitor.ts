@@ -10,6 +10,7 @@ import {
 import { and, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import type { EvolutionApi } from "../whatsapp/evolution.js";
 import { notifyOrg } from "./events.js";
+import { managersOf, sendPush } from "./push.js";
 
 /** Só avisa se continuar fora do ar por este tempo (evita alarme em reconexão rápida). */
 export const DOWN_GRACE_MS = 2 * 60_000;
@@ -125,9 +126,24 @@ export async function monitorConnections(db: Database, evo: EvolutionApi) {
         `⚠️ WHATSAPP "${c.name}" DESCONECTADO\nDesde ${downSince?.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" })}: ${why}. Mensagens de clientes nesse número não estão chegando no CRM.\nReconecte em Conexões.`,
       );
       await notifyOrg(db, { o: c.organizationId, t: "connection_down", c: c.id, n: c.name });
+      // Notificação no celular de administradores e gestores (mesmo com o CRM fechado).
+      await sendPush(db, await managersOf(db, c.organizationId), {
+        title: `WhatsApp "${c.name}" desconectado`,
+        body: `${why[0]?.toUpperCase()}${why.slice(1)}. Mensagens de clientes não estão chegando. Toque para reconectar.`,
+        url: "/conexoes",
+        tag: `conexao-${c.id}`,
+      }).catch((e) => console.error("[aviso no celular]", (e as Error)?.message));
     } else if (!down && c.downSince) {
       out.recovered++;
       await notifyOrg(db, { o: c.organizationId, t: "connection", c: c.id });
+      // Só avisa a volta se tinha avisado a queda (substitui a notificação anterior).
+      if (c.downAlertedAt)
+        await sendPush(db, await managersOf(db, c.organizationId), {
+          title: `WhatsApp "${c.name}" voltou`,
+          body: "As mensagens voltaram a chegar no CRM.",
+          url: "/conversas",
+          tag: `conexao-${c.id}`,
+        }).catch((e) => console.error("[aviso no celular]", (e as Error)?.message));
     } else if (status !== c.status) {
       await notifyOrg(db, { o: c.organizationId, t: "connection", c: c.id });
     }
