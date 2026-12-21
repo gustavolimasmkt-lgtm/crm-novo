@@ -1,5 +1,13 @@
-import { contacts, conversations, messages, webhookEvents, whatsappConnections } from "@crm/db";
-import { eq } from "drizzle-orm";
+import {
+  contacts,
+  conversations,
+  deals,
+  messages,
+  pipelineStages,
+  webhookEvents,
+  whatsappConnections,
+} from "@crm/db";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   acceptInvitation,
@@ -313,6 +321,78 @@ describe("recebimento", () => {
     const [c] = await listConversations(db, admin, org.id);
     const audio = (await listMessages(db, admin, org.id, c?.id ?? "")).find((x) => x.type === "audio");
     expect(audio?.transcript).toBe("tá disponível ainda?");
+  });
+
+  it("transcreve primeiro conversas de hoje, depois negociações abertas, e perdidas por último", async () => {
+    const { org, admin, hook } = await setup();
+    const day = 24 * 3600_000;
+    const who = { perdida: "5548999990021", aberta: "5548999990022", hoje: "5548999990023" };
+    for (const [k, phone] of Object.entries(who))
+      await hook("messages.upsert", {
+        key: { id: `AUD-${k}`, remoteJid: `${phone}@s.whatsapp.net`, fromMe: false },
+        pushName: `Cliente ${k}`,
+        message: { audioMessage: { mimetype: "audio/ogg; codecs=opus", seconds: 3, ptt: true } },
+        messageTimestamp: Math.floor(Date.now() / 1000),
+      });
+    const convOf = async (phone: string) => {
+      const ct = await db.query.contacts.findFirst({ where: eq(contacts.phone, phone) });
+      const cv = await db.query.conversations.findFirst({ where: eq(conversations.contactId, ct?.id ?? "") });
+      return { contactId: ct?.id ?? "", conversationId: cv?.id ?? "" };
+    };
+    const age = async (phone: string, convAgo: number, audioAgo: number) => {
+      const { conversationId } = await convOf(phone);
+      await db
+        .update(conversations)
+        .set({ lastMessageAt: new Date(Date.now() - convAgo) })
+        .where(eq(conversations.id, conversationId));
+      await db
+        .update(messages)
+        .set({ sentAt: new Date(Date.now() - audioAgo) })
+        .where(eq(messages.conversationId, conversationId));
+    };
+    // Perdida tem o áudio mais recente fora de hoje; a de hoje tem áudio antigo mas falou hoje.
+    await age(who.perdida, 1.2 * day, 1.2 * day);
+    await age(who.aberta, 3 * day, 3 * day);
+    await age(who.hoje, 0, 10 * day);
+
+    const pipeline = await db.query.pipelineStages.findFirst();
+    const stageOf = async (kind: "open" | "lost") =>
+      db.query.pipelineStages.findFirst({
+        where: and(eq(pipelineStages.pipelineId, pipeline?.pipelineId ?? ""), eq(pipelineStages.kind, kind)),
+      });
+    const open = await stageOf("open");
+    const lost = await stageOf("lost");
+    let n = 900;
+    for (const [phone, stage] of [
+      [who.perdida, lost],
+      [who.aberta, open],
+    ] as const) {
+      const { contactId } = await convOf(phone);
+      await db.delete(deals).where(eq(deals.contactId, contactId));
+      await db.insert(deals).values({
+        organizationId: org.id,
+        number: n++,
+        pipelineId: pipeline?.pipelineId ?? "",
+        stageId: stage?.id ?? "",
+        contactId,
+        title: phone,
+      });
+    }
+    const { contactId: hojeContact } = await convOf(who.hoje);
+    await db.delete(deals).where(eq(deals.contactId, hojeContact));
+
+    const stt = { transcribe: async () => "texto" };
+    const order: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      await transcribePendingAudio(db, evo, stt, 1);
+      for (const [k, phone] of Object.entries(who)) {
+        if (order.includes(k)) continue;
+        const { conversationId } = await convOf(phone);
+        const [a] = await listMessages(db, admin, org.id, conversationId);
+        if (a?.transcript) order.push(k);
+      }
+    }
+    expect(order).toEqual(["hoje", "aberta", "perdida"]);
   });
 
   it("baixa fotos recebidas em segundo plano, uma vez só", async () => {

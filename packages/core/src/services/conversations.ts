@@ -649,6 +649,24 @@ let transcribeAuthPausedUntil = 0;
 const AUTH_PAUSE_MS = 10 * 60_000;
 
 /**
+ * Ordem da fila de transcrição (a cota do serviço é curta, então gasta primeiro no que importa):
+ * 0 = conversa com mensagem hoje (horário de Brasília), 1 = contato com negociação aberta,
+ * 2 = resto, 3 = contato só com negociação ganha/perdida.
+ */
+const transcribePriority = sql`(
+  select case
+    when c.last_message_at >= (date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo') then 0
+    when exists (
+      select 1 from deals d join pipeline_stages s on s.id = d.stage_id
+      where d.contact_id = c.contact_id and s.kind in ('open', 'scheduled')
+    ) then 1
+    when exists (select 1 from deals d where d.contact_id = c.contact_id) then 3
+    else 2
+  end
+  from conversations c where c.id = ${messages.conversationId}
+)`;
+
+/**
  * Timer: transcreve em segundo plano os áudios (recebidos e enviados pela equipe) que ainda não têm
  * texto, dos mais novos para os mais antigos. Assim o histórico antigo também ganha transcrição e
  * os áudios novos aparecem com texto sem ninguém clicar. Pula os áudios de envio automático
@@ -679,7 +697,7 @@ export async function transcribePendingAudio(
         failed.length ? notInArray(messages.id, failed) : undefined,
       ),
     )
-    .orderBy(desc(messages.sentAt))
+    .orderBy(transcribePriority, desc(messages.sentAt))
     .limit(limit);
   let done = 0;
   for (const m of rows) {
