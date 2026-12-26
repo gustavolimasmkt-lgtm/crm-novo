@@ -1,5 +1,5 @@
 import { appointments, conversations, deals, pipelineStages, whatsappConnections } from "@crm/db";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   acceptInvitation,
@@ -153,5 +153,50 @@ describe("painel", () => {
     expect(b.team).toEqual([]);
     expect(b.waiting.count).toBe(0);
     expect(b.ai.usedCredits).toBeNull();
+  });
+
+  it("esperando resposta ignora figurinha, emoji, 'obrigado' e quem tem follow up marcado", async () => {
+    const master = await createMaster();
+    const { organization: org, invite } = await createOrganization(
+      db,
+      { isMaster: true, role: null, userId: master.id },
+      { name: "Loja", adminEmail: "admin@loja.com", adminName: "Admin" },
+    );
+    const a = await acceptInvitation(db, { token: invite.token, name: "Admin", password: "admin1234" });
+    const admin = { isMaster: false, role: "admin" as const, userId: a.userId };
+    const conn = await createConnection(db, evo, admin, org.id, { name: "Loja" }, "https://crm.exemplo.com");
+    const row = await db.query.whatsappConnections.findFirst({ where: eq(whatsappConnections.id, conn.id) });
+    const instance = row?.instanceName ?? "";
+    await fake.scan(instance);
+    await refreshConnection(db, evo, admin, org.id, conn.id);
+    const token = new URL(fake.instances.get(instance)?.webhook ?? "").searchParams.get("t") ?? "";
+    const msgs: Array<[string, Record<string, unknown>]> = [
+      ["5548999990001", { conversation: "Qual o valor da Kicks?" }],
+      ["5548999990002", { stickerMessage: { mimetype: "image/webp" } }],
+      ["5548999990003", { conversation: "Obrigado!!" }],
+      ["5548999990004", { conversation: "👍" }],
+      ["5548999990005", { conversation: "Blz então ✨" }],
+      ["5548999990006", { conversation: "Só em março eu compro" }],
+    ];
+    for (const [i, [who, message]] of msgs.entries())
+      await handleEvolutionWebhook(db, conn.id, token, {
+        event: "messages.upsert",
+        instance,
+        data: {
+          key: { id: `W${i}`, remoteJid: `${who}@s.whatsapp.net`, fromMe: false },
+          pushName: `C${i}`,
+          message,
+        },
+      });
+    await db.update(conversations).set({ lastMessageAt: new Date(Date.now() - 3600_000) });
+    // O último já tem follow up marcado para março: não está "esperando agora".
+    await db.execute(
+      sql`update deals set follow_up_on = '2099-03-01' where contact_id =
+          (select id from contacts where phone = '5548999990006')`,
+    );
+
+    const g = await getDashboard(db, admin, org.id, { period: "7d" });
+    expect(g.waiting.count).toBe(1);
+    expect(g.waiting.items.map((w) => w.name)).toEqual(["C0"]);
   });
 });
