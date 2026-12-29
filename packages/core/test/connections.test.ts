@@ -356,6 +356,53 @@ describe("importar histórico do WhatsApp", () => {
     expect(again.job.imported).toBe(0);
     expect(await db.select().from(messages)).toHaveLength(3);
   });
+
+  it("cliente que escreveu nas últimas 48 h e só veio na importação vira lead, sem aviso nem IA", async () => {
+    const { adminActor, org } = await setup(2);
+    const c = await createConnection(db, evo, adminActor, org.id, { name: "Loja" }, BASE);
+    const inst = await instanceNameOf(c.id);
+    await fake.scan(inst, PHONE);
+    await refreshConnection(db, evo, adminActor, org.id, c.id);
+    const now = Math.floor(Date.now() / 1000);
+    fake.stored.set(inst, [
+      // Veio do anúncio ontem à noite, enquanto o CRM não recebia.
+      {
+        key: { id: "AD1", fromMe: false, remoteJid: "5548999990021@s.whatsapp.net" },
+        pushName: "Lead do anúncio",
+        messageType: "extendedTextMessage",
+        message: {
+          extendedTextMessage: {
+            text: "Olá! Tenho interesse e queria mais informações.",
+            contextInfo: {
+              externalAdReply: {
+                sourceType: "ad",
+                sourceId: "120200",
+                title: "Onix 2024",
+                sourceUrl: "https://fb.me/x",
+              },
+            },
+          },
+        },
+        messageTimestamp: now - 15 * 3600,
+      },
+      rec("AD2", "5548999990021", "Opa", true, now - 14 * 3600),
+      // Conversa antiga: continua só histórico.
+      rec("OLD1", "5548999990022", "Ainda tem?", false, now - 5 * 24 * 3600),
+    ]);
+    const { done } = await startHistoryImport(db, evo, adminActor, org.id, c.id);
+    await done;
+    const all = await db.select().from(deals);
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ adId: "120200", adTitle: "Onix 2024" });
+    const src = await db.query.dealSources.findFirst({
+      where: (s, { eq }) => eq(s.id, all[0]?.sourceId ?? ""),
+    });
+    expect(src?.key).toBe("meta_ads");
+    expect(fake.sent).toHaveLength(0);
+    // Rodar de novo não cria outro.
+    await (await startHistoryImport(db, evo, adminActor, org.id, c.id)).done;
+    expect(await db.select().from(deals)).toHaveLength(1);
+  });
 });
 
 describe("histórico com @lid (sem número)", () => {

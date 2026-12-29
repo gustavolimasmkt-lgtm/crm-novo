@@ -158,9 +158,12 @@ async function applyProtocol(
   if (row) await notifyOrg(db, { o: c.organizationId, t: "message", c: row.conversationId });
 }
 
+/** Mensagem importada mais nova que isso ainda vira lead (cliente que ficou sem aparecer no CRM). */
+export const RECENT_HISTORY_LEAD_MS = 48 * 60 * 60_000;
+
 /**
  * history: mensagem antiga importada (histórico do WhatsApp). Só grava: não conta como não lida,
- * não reabre conversa, não cria lead, não chama a IA nem avisa ninguém.
+ * não reabre conversa, não chama a IA nem avisa ninguém. Só cria lead se for das últimas 48 h.
  */
 export async function storeParsedMessage(
   db: Database,
@@ -211,7 +214,17 @@ export async function storeParsedMessage(
       updatedAt: new Date(),
     })
     .where(eq(conversations.id, conversation.id));
-  if (opts.history) return { conversationId: conversation.id, duplicate: false };
+  if (opts.history) {
+    // Cliente que escreveu há pouco e só chegou pela importação (ex.: o WhatsApp ficou mudo no CRM):
+    // entra no funil como lead, com o anúncio de origem, mas sem rodízio, IA nem avisos.
+    if (
+      !p.fromMe &&
+      Date.now() - p.sentAt.getTime() < RECENT_HISTORY_LEAD_MS &&
+      !(await isTeamPhone(db, c.organizationId, contact.phone))
+    )
+      await autoCreateDeal(db, c.organizationId, contact.id, c.id, p.ad);
+    return { conversationId: conversation.id, duplicate: false };
+  }
   // Lead novo entra sozinho no funil padrão.
   // "SAIR": não recebe mais campanhas.
   if (!p.fromMe && p.type === "text" && OPT_OUT.test(p.body ?? ""))
